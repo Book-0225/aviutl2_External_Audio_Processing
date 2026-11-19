@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <complex>
-#include <filesystem>
 #include <immintrin.h>
 #include <vector>
 
@@ -745,7 +744,7 @@ inline void ComputeRingAlphaMaskAVX2(float* outAlpha, int32_t rectX, int32_t rec
     float rOut2 = rOut * rOut;
     float rIn2 = rIn * rIn;
 
-    const int32_t simdWidth = 8;
+    constexpr int32_t simdWidth = 8;
     __m256 v_cx = _mm256_set1_ps(cx);
     __m256 v_cy = _mm256_set1_ps(cy);
     __m256 v_rOut2 = _mm256_set1_ps(rOut2);

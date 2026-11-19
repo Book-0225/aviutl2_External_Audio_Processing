@@ -26,7 +26,7 @@ constexpr auto FILTER_NAME = L"Host";
 constexpr auto FILTER_NAME_MEDIA = L"Host (Media)";
 
 const int32_t MAX_BLOCK_SIZE = 2048;
-static const wchar_t* TARGET_FILTER_NAMES[] = { filter_name, filter_name_media };
+static const wchar_t* TARGET_FILTER_NAMES[] = { eap2::filter_name.c_str(), eap2::filter_name_media.c_str() };
 static std::mutex g_cleanup_mutex;
 static std::string g_legacy_id_to_clear;
 static std::string g_plugin_path_for_clear;
@@ -341,7 +341,7 @@ void collect_active_ids_proc(EDIT_SECTION* edit) {
 }
 
 void func_project_save_impl(PROJECT_FILE* pf) {
-    pf->set_param_string("EAP2Version", StringUtils::WideToUtf8(plugin_version).c_str());
+    pf->set_param_string("EAP2Version", StringUtils::WideToUtf8(eap2::plugin_version).c_str());
     std::set<std::string> active_ids_in_project;
     g_active_ids_collector = &active_ids_in_project;
     if (g_edit_handle) {
@@ -439,9 +439,9 @@ static void func_proc_check_and_rename(void* param, EDIT_SECTION* edit) {
     for (int32_t layer = 0; layer <= max_layer; ++layer) {
         OBJECT_HANDLE obj_temp = edit->find_object(layer, 0);
         while (!obj) {
-            int32_t effect_count = edit->count_object_effect(obj_temp, filter_name_media);
+            int32_t effect_count = edit->count_object_effect(obj_temp, eap2::filter_name_media.c_str());
             for (int32_t i = 0; i < effect_count; ++i) {
-                std::wstring indexed_filter_name = filter_name_media;
+                std::wstring indexed_filter_name = eap2::filter_name_media;
                 if (i > 0) indexed_filter_name += std::format(L":{:d}", i);
                 LPCSTR hex_encoded_id_str = edit->get_object_item_value(obj_temp, indexed_filter_name.c_str(), instance_data_param.name);
                 if (hex_encoded_id_str && hex_encoded_id_str[0] != '\0') {
@@ -555,11 +555,11 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
         int32_t current_recv_id = static_cast<int32_t>(track_recv_id.value);
 
         if (is_object) {
-            if (_wcsicmp(last_plugin_data.value->last_plugin_path, plugin_path.c_str())) g_main_thread_tasks.push_back([instance_id, current_plugin_path, plugin_path, current_midi_path, current_recv_id] {
+            if (_wcsicmp(last_plugin_data.value->last_plugin_path, plugin_path.c_str()) != 0) g_main_thread_tasks.push_back([instance_id, current_plugin_path, plugin_path, current_midi_path, current_recv_id] {
                 if (g_edit_handle) {
                     RenameParam rp;
                     rp.id = instance_id;
-                    rp.defaultName = filter_name_media;
+                    rp.defaultName = eap2::filter_name_media;
                     std::wstring plugin_suffix = std::format(L" ({})", plugin_path.filename().wstring());
                     std::wstring midi_suffix = L"";
                     if (!current_midi_path.empty()) midi_suffix = std::format(L" [{}]", current_midi_path.filename().wstring());
@@ -708,11 +708,11 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
         if (is_object) {
             std::filesystem::path old_midi_path = last_midi_data.value->last_midi_path;
             std::filesystem::path cur_midi_path = midi_path_param.value;
-            if (_wcsicmp(last_midi_data.value->last_midi_path, midi_path_param.value)) g_main_thread_tasks.push_back([instance_id, plugin_path, cur_midi_path, old_midi_path, current_recv_id] {
+            if (_wcsicmp(last_midi_data.value->last_midi_path, midi_path_param.value) != 0) g_main_thread_tasks.push_back([instance_id, plugin_path, cur_midi_path, old_midi_path, current_recv_id] {
                 if (g_edit_handle) {
                     RenameParam rp;
                     rp.id = instance_id;
-                    rp.defaultName = filter_name_media;
+                    rp.defaultName = eap2::filter_name_media;
                     std::wstring plugin_suffix = L"";
                     if (!plugin_path.empty()) plugin_suffix = std::format(L" ({})", plugin_path.filename().wstring());
                     std::wstring midi_suffix = L"";
@@ -740,7 +740,7 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
                 if (g_edit_handle) {
                     RenameParam rp;
                     rp.id = instance_id;
-                    rp.defaultName = filter_name_media;
+                    rp.defaultName = eap2::filter_name_media;
                     std::wstring plugin_suffix = L"";
                     if (!plugin_path.empty()) plugin_suffix = std::format(L" ({})", plugin_path.filename().wstring());
                     std::wstring midi_suffix = L"";
@@ -773,7 +773,7 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
                                     ? static_cast<double>(audio->scene->rate) / audio->scene->scale
                                     : 30.0;
         double time_total = audio->object->time_total;
-        LPCWSTR filter_track_name = is_object ? filter_name_media : filter_name;
+        LPCWSTR filter_track_name = is_object ? eap2::filter_name_media.c_str() : eap2::filter_name.c_str();
 
         auto get_track_value_at = [&](LPCWSTR item, double local_sec, double fallback) -> double {
             if (!audio->edit || !self_obj || frames_per_sec <= 0.0) return fallback;
@@ -1100,9 +1100,9 @@ bool func_proc_audio_host_media(FILTER_PROC_AUDIO* audio) {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_host = {
     TYPE_AUDIO_FILTER_OBJECT,
-    filter_name,
-    label,
-    GEN_FILTER_INFO(FILTER_NAME),
+    eap2::filter_name.c_str(),
+    eap2::label.c_str(),
+    gen_filter_info(FILTER_NAME),
     items_host.data(),
     nullptr,
     func_proc_audio_host,
@@ -1112,9 +1112,9 @@ FILTER_PLUGIN_TABLE filter_plugin_table_host = {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_host_media = {
     TYPE_AUDIO_MEDIA,
-    filter_name_media,
-    label,
-    GEN_FILTER_INFO(FILTER_NAME_MEDIA),
+    eap2::filter_name_media.c_str(),
+    eap2::label.c_str(),
+    gen_filter_info(FILTER_NAME_MEDIA),
     items_host_media.data(),
     nullptr,
     func_proc_audio_host_media,
@@ -1124,9 +1124,9 @@ FILTER_PLUGIN_TABLE filter_plugin_table_host_media = {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_host_param_ex = {
     TYPE_AUDIO_FILTER_OBJECT,
-    filter_name,
-    label,
-    GEN_FILTER_INFO(FILTER_NAME),
+    eap2::filter_name.c_str(),
+    eap2::label.c_str(),
+    gen_filter_info(FILTER_NAME),
     items_host_param_ex.data(),
     nullptr,
     func_proc_audio_host,
@@ -1136,9 +1136,9 @@ FILTER_PLUGIN_TABLE filter_plugin_table_host_param_ex = {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_host_media_param_ex = {
     TYPE_AUDIO_MEDIA,
-    filter_name_media,
-    label,
-    GEN_FILTER_INFO(FILTER_NAME_MEDIA),
+    eap2::filter_name_media.c_str(),
+    eap2::label.c_str(),
+    gen_filter_info(FILTER_NAME_MEDIA),
     items_host_media_param_ex.data(),
     nullptr,
     func_proc_audio_host_media,

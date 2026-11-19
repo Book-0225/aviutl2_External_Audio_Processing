@@ -7,23 +7,26 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
-#define CONFIG_VERSION L"1"
+namespace eap2 {
+static constexpr auto config_version = L"1";
+}
 
-inline std::wstring TrimCopy(std::wstring s) {
+inline constexpr std::wstring TrimCopy(std::wstring s) {
     auto is_space = [](wchar_t ch) { return std::iswspace(ch) != 0; };
     while (!s.empty() && is_space(s.front())) s.erase(s.begin());
     while (!s.empty() && is_space(s.back())) s.pop_back();
     return s;
 }
 
-inline std::wstring ToLowerCopy(std::wstring s) {
+inline constexpr std::wstring ToLowerCopy(std::wstring s) {
     for (auto& ch : s) ch = static_cast<wchar_t>(std::towlower(ch));
     return s;
 }
 
-inline bool TryParseBool(const std::wstring& raw, bool& out) {
+inline constexpr bool TryParseBool(const std::wstring& raw, bool& out) {
     std::wstring s = ToLowerCopy(TrimCopy(raw));
     if (s == L"1" || s == L"true" || s == L"on" || s == L"yes") {
         out = true;
@@ -36,7 +39,7 @@ inline bool TryParseBool(const std::wstring& raw, bool& out) {
     return false;
 }
 
-inline bool TryParseInt32(const std::wstring& raw, int32_t& out, int32_t minValue, int32_t maxValue) {
+inline constexpr bool TryParseInt32(const std::wstring& raw, int32_t& out, int32_t minValue, int32_t maxValue) {
     try {
         std::wstring s = TrimCopy(raw);
         size_t pos = 0;
@@ -51,7 +54,7 @@ inline bool TryParseInt32(const std::wstring& raw, int32_t& out, int32_t minValu
     }
 }
 
-inline bool TryParseDouble(const std::wstring& raw, double& out, double minValue, double maxValue) {
+inline constexpr bool TryParseDouble(const std::wstring& raw, double& out, double minValue, double maxValue) {
     try {
         std::wstring s = TrimCopy(raw);
         size_t pos = 0;
@@ -74,9 +77,9 @@ struct ConfigEntry {
     std::function<std::wstring()> save;
 
     template <typename T>
-    static ConfigEntry Create(std::wstring key, std::wstring def, T* target, bool canReload) {
+    static constexpr ConfigEntry Create(std::wstring key, std::wstring def, T* target, bool canReload) {
         auto entry = ConfigEntry{
-            key, def, canReload,
+            std::move(key), std::move(def), canReload,
             [target](const std::wstring& s) {
                 if constexpr (std::is_same_v<T, bool>) {
                     bool value = false;
@@ -108,8 +111,7 @@ struct ConfigEntry {
             },
             [target]() {
                 if constexpr (std::is_same_v<T, bool>) return *target ? L"1" : L"0";
-                else if constexpr (std::is_same_v<T, int32_t>) return std::to_wstring(*target);
-                else if constexpr (std::is_same_v<T, double>) return std::to_wstring(*target);
+                else if constexpr (std::is_same_v<T, int32_t> || std::is_same_v<T, double>) return std::to_wstring(*target);
                 else if constexpr (std::is_same_v<T, std::wstring>) return *target;
                 else if constexpr (std::is_same_v<T, Version>) return target->to_hex_wstring();
             }
@@ -138,9 +140,9 @@ struct ConfigInfo {
     Version acked_breaking_version;
     std::vector<ConfigEntry> getEntries() {
         return {
-            ConfigEntry::Create(L"Version", plugin_version, &version, false),
-            ConfigEntry::Create(L"VersionData", parseVersion(plugin_version).to_hex_wstring(), &version_data, false),
-            ConfigEntry::Create(L"ConfigVersion", CONFIG_VERSION, &config_version, false),
+            ConfigEntry::Create(L"Version", eap2::plugin_version, &version, false),
+            ConfigEntry::Create(L"VersionData", parseVersion(eap2::plugin_version).to_hex_wstring(), &version_data, false),
+            ConfigEntry::Create(L"ConfigVersion", eap2::config_version, &config_version, false),
             ConfigEntry::Create(L"AckedBreakingVersion", L"0000000000000000", &acked_breaking_version, false)
         };
     }
@@ -260,23 +262,23 @@ struct VstConfig {
 
 struct AnalyzerConfig {
     std::wstring categoryName = L"Analyzer";
-    double target_lufs = -14.0;            // 目標 Integrated LUFS
-    double target_peak = -1.0;             // 目標 True Peak [dBTP]
-    double sil_db = -60.0;                 // 無音判定しきい値 [dBFS]
-    double sil_min_s = 0.5;                // 無音最短継続 [秒]
-    double lufs_tol = 1.0;                 // PASS 判定の許容幅 [LU] (±)
-    double lufs_fail = 2.0;                // LUFS FAIL判定条件(target + lufs_fail < lufs)
-    double lufs_warn = 8.0;                // LUFS WARN判定条件(target - lufs_warn >= lufs)
-    double peak_fail = 1.0;                // TP FAIL判定条件(target + peak_fail < peak)
-    int32_t batch_size = 512;              // 処理サイズ(大きいほど処理が高速だがUI反映が遅れる)
-    bool auto_check = true;                // ジャンプした問題箇所に自動でチェックをつける
-    bool fuzzy_match_issues = true;        // 問題箇所の再測定時に曖昧一致を利用する
-    int32_t fuzzy_match_dist = 30;         // 上記機能で利用する許容範囲を設定する
-    bool use_obj_param = true;             // オブジェクトパラメータからの推定を実行する
-    bool use_host_color = false;           // ホストの style.conf の配色を参照する
-    int32_t font_L = 24;                   // 大きい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ*1.5)
-    int32_t font_S = 16;                   // 小さい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ)
-    std::wstring color_override[AC_COUNT]; // 配色を個別で上書きする
+    double target_lufs = -14.0;                             // 目標 Integrated LUFS
+    double target_peak = -1.0;                              // 目標 True Peak [dBTP]
+    double sil_db = -60.0;                                  // 無音判定しきい値 [dBFS]
+    double sil_min_s = 0.5;                                 // 無音最短継続 [秒]
+    double lufs_tol = 1.0;                                  // PASS 判定の許容幅 [LU] (±)
+    double lufs_fail = 2.0;                                 // LUFS FAIL判定条件(target + lufs_fail < lufs)
+    double lufs_warn = 8.0;                                 // LUFS WARN判定条件(target - lufs_warn >= lufs)
+    double peak_fail = 1.0;                                 // TP FAIL判定条件(target + peak_fail < peak)
+    int32_t batch_size = 512;                               // 処理サイズ(大きいほど処理が高速だがUI反映が遅れる)
+    bool auto_check = true;                                 // ジャンプした問題箇所に自動でチェックをつける
+    bool fuzzy_match_issues = true;                         // 問題箇所の再測定時に曖昧一致を利用する
+    int32_t fuzzy_match_dist = 30;                          // 上記機能で利用する許容範囲を設定する
+    bool use_obj_param = true;                              // オブジェクトパラメータからの推定を実行する
+    bool use_host_color = false;                            // ホストの style.conf の配色を参照する
+    int32_t font_L = 24;                                    // 大きい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ*1.5)
+    int32_t font_S = 16;                                    // 小さい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ)
+    std::wstring color_override[AnalyzerColorId::AC_COUNT]; // 配色を個別で上書きする
     std::vector<ConfigEntry> getEntries() {
         std::vector<ConfigEntry> v = {
             ConfigEntry::Create(L"TargetLUFS", L"-14.0", &target_lufs, true),
@@ -297,7 +299,7 @@ struct AnalyzerConfig {
             ConfigEntry::Create(L"UseHostColor", L"0", &use_host_color, false)
         };
         const AnalyzerColorSlot* slots = analyzer_color_slots();
-        for (int32_t i = 0; i < AC_COUNT; i++)
+        for (int32_t i = 0; i < AnalyzerColorId::AC_COUNT; i++)
             v.push_back(ConfigEntry::Create(slots[i].cfg_key, L"", &color_override[i], false));
         return v;
     }

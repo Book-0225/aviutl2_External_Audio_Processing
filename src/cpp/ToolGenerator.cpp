@@ -61,7 +61,7 @@ struct GeneratorState {
 static std::mutex g_gen_state_mutex;
 static std::map<int64_t, GeneratorState> g_gen_states;
 
-static std::mt19937 g_rng(12345);
+static std::mt19937 g_rng(12345); // NOLINT(bugprone-random-generator-seed)
 static std::uniform_real_distribution<float> g_dist(-1.0f, 1.0f);
 
 std::wstring GetGenParamsString(int32_t type) {
@@ -104,9 +104,9 @@ static void func_proc_check_and_rename(void* param, EDIT_SECTION* edit) {
     for (int32_t layer = 0; layer <= max_layer; ++layer) {
         OBJECT_HANDLE obj_temp = edit->find_object(layer, 0);
         while (!obj) {
-            int32_t effect_count = edit->count_object_effect(obj_temp, GEN_TOOL_NAME(TOOL_NAME));
+            int32_t effect_count = edit->count_object_effect(obj_temp, gen_tool_name(TOOL_NAME));
             for (int32_t i = 0; i < effect_count; ++i) {
-                std::wstring indexed_filter_name = GEN_TOOL_NAME(TOOL_NAME);
+                std::wstring indexed_filter_name = gen_tool_name(TOOL_NAME);
                 if (i > 0) indexed_filter_name += std::format(L":{:d}", i);
                 LPCSTR hex_encoded_id_str = edit->get_object_item_value(obj_temp, indexed_filter_name.c_str(), gen_data.name);
                 if (hex_encoded_id_str && hex_encoded_id_str[0] != '\0') {
@@ -262,9 +262,9 @@ void CleanupGeneratorResources() {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_generator = {
     TYPE_AUDIO_MEDIA,
-    GEN_TOOL_NAME(TOOL_NAME),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME),
+    gen_tool_name(TOOL_NAME),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME),
     filter_items_generator.data(),
     nullptr,
     func_proc_audio_generator,

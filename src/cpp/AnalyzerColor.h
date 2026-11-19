@@ -25,7 +25,7 @@ inline COLORREF C_TEXT_DISABLED = RGB(50, 50, 62);
 inline COLORREF C_TARGET_LINE = RGB(60, 120, 60);
 inline COLORREF C_TARGET_LABEL = RGB(80, 160, 80);
 
-enum AnalyzerColorId : int32_t {
+enum AnalyzerColorId : uint8_t {
     AC_BACKGROUND,
     AC_PANEL,
     AC_CONTROL,
@@ -54,7 +54,7 @@ struct AnalyzerColorSlot {
 };
 
 inline const AnalyzerColorSlot* analyzer_color_slots() {
-    static const AnalyzerColorSlot slots[AC_COUNT] = {
+    static constexpr AnalyzerColorSlot slots[AC_COUNT] = {
         { L"ColorBackground", &C_BACKGROUND, RGB(18, 18, 22), "Background", 0 },
         { L"ColorPanel", &C_PANEL, RGB(26, 26, 34), "Grouping", 0 },
         { L"ColorControl", &C_CONTROL, RGB(30, 30, 42), "TrackBarRange", 0 },
@@ -75,14 +75,14 @@ inline const AnalyzerColorSlot* analyzer_color_slots() {
     return slots;
 }
 
-inline COLORREF ac_mix(COLORREF a, COLORREF b, int32_t pct_b) {
+inline constexpr COLORREF ac_mix(COLORREF a, COLORREF b, int32_t pct_b) {
     const int32_t pa = 100 - pct_b;
     return RGB((GetRValue(a) * pa + GetRValue(b) * pct_b) / 100,
                (GetGValue(a) * pa + GetGValue(b) * pct_b) / 100,
                (GetBValue(a) * pa + GetBValue(b) * pct_b) / 100);
 }
 
-inline COLORREF ac_scale(COLORREF c, int32_t pct) {
+inline constexpr COLORREF ac_scale(COLORREF c, int32_t pct) {
     return RGB(GetRValue(c) * pct / 100, GetGValue(c) * pct / 100, GetBValue(c) * pct / 100);
 }
 

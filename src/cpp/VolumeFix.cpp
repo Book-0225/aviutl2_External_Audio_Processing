@@ -89,7 +89,7 @@ VolumeFixProposal make_volume_fix_proposal(int32_t f_start, const std::wstring& 
     return p;
 }
 
-std::wstring VOLUME_EFFECT_NAME = GEN_TOOL_NAME(TOOL_NAME);
+std::wstring VOLUME_EFFECT_NAME = gen_tool_name(TOOL_NAME);
 std::wstring VOLUME_ITEM_NAME = vol_gain.name;
 
 bool apply_volume_fix(EDIT_SECTION* edit, const VolumeFixProposal& prop) {
@@ -216,9 +216,9 @@ bool func_proc_audio_volume(FILTER_PROC_AUDIO* audio) {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_volume = {
     FILTER_PLUGIN_TABLE::FLAG_AUDIO,
-    GEN_TOOL_NAME(TOOL_NAME),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME),
+    gen_tool_name(TOOL_NAME),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME),
     filter_items_volume.data(),
     nullptr,
     func_proc_audio_volume,

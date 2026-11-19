@@ -2,9 +2,10 @@
 
 #include "Eap2Config.h"
 #include "StringUtils.h"
-#include "clap/all.h"
+#include "clap/all.h" // IWYU pragma: keep
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -107,7 +108,7 @@ static bool clap_gui_resize(const clap_host_t* host, uint32_t width, uint32_t he
     return self->GuiResize(width, height);
 }
 
-static const clap_host_log s_clap_log = {
+static constexpr clap_host_log s_clap_log = {
     [](const clap_host_t*, clap_log_severity severity, const char* msg) {
         LOG_TYPE type = LOG_VERBOSE;
         switch (severity) {
@@ -131,16 +132,14 @@ static const clap_host_log s_clap_log = {
     }
 };
 
-static const clap_host_gui s_clap_gui = {
+static constexpr clap_host_gui s_clap_gui = {
     nullptr,
     [](const clap_host_t* h, uint32_t width, uint32_t height) -> bool {
         auto self = static_cast<ClapHost::Impl*>(h->host_data);
         if (self->guiWindow && IsWindow(self->guiWindow)) {
             RECT rc = { 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
             AdjustWindowRect(&rc, GetWindowLong(self->guiWindow, GWL_STYLE), FALSE);
-            SetWindowPos(self->guiWindow, nullptr, 0, 0,
-                         rc.right - rc.left, rc.bottom - rc.top,
-                         SWP_NOMOVE | SWP_NOZORDER);
+            SetWindowPos(self->guiWindow, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
             return true;
         }
         return false;
@@ -153,8 +152,7 @@ static const void* ClapHost_GetExtension(const clap_host_t* host, const char* id
     return nullptr;
 }
 
-ClapHost::Impl::Impl(HINSTANCE hInst)
-    : hInstance(hInst), isReady(false) {
+ClapHost::Impl::Impl(HINSTANCE hInst) : hInstance(hInst), isReady(false) {
     host.clap_version = CLAP_VERSION;
     host.host_data = this;
     host.name = "AviUtl2 CLAP Host";
@@ -167,17 +165,17 @@ ClapHost::Impl::Impl(HINSTANCE hInst)
     host.request_callback = [](const clap_host_t*) {};
 }
 
-static uint32_t dummy_events_size(const clap_input_events_t*) {
+static constexpr uint32_t dummy_events_size(const clap_input_events_t*) {
     return 0;
 }
 static const clap_event_header_t* dummy_events_get(const clap_input_events_t*, uint32_t) {
     return nullptr;
 }
-static bool dummy_events_push(const clap_output_events_t*, const clap_event_header_t*) {
+static constexpr bool dummy_events_push(const clap_output_events_t*, const clap_event_header_t*) {
     return false;
 }
-static const clap_input_events_t g_dummy_in = { nullptr, dummy_events_size, dummy_events_get };
-static const clap_output_events_t g_dummy_out = { nullptr, dummy_events_push };
+static constexpr clap_input_events_t g_dummy_in = { nullptr, dummy_events_size, dummy_events_get };
+static constexpr clap_output_events_t g_dummy_out = { nullptr, dummy_events_push };
 
 bool ClapHost::Impl::LoadPlugin(const std::filesystem::path& path, double sampleRate, int32_t blockSize) {
     ReleasePlugin();
@@ -301,6 +299,8 @@ LRESULT CALLBACK ClapHostGuiProc(HWND hWnd, uint32_t msg, WPARAM wp, LPARAM lp) 
                 self->guiWindow = nullptr;
                 self->m_isGuiVisible = false;
             }
+            break;
+        default:
             break;
     }
     return DefWindowProc(hWnd, msg, wp, lp);

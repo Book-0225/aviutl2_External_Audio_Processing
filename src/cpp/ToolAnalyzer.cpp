@@ -181,8 +181,8 @@ struct TruePeakCoeffs {
         }
         for (int32_t p = 1; p < factor; p++) {
             double sum = 0.0;
-            for (int32_t k = 0; k < TAPS; k++) sum += h[static_cast<size_t>(p + k * factor)];
-            for (int32_t k = 0; k < TAPS; k++) phase[p][k] = h[static_cast<size_t>(p + k * factor)] / sum;
+            for (int32_t k = 0; k < TAPS; k++) sum += h[static_cast<size_t>(p) + static_cast<size_t>(k) * static_cast<size_t>(factor)];
+            for (int32_t k = 0; k < TAPS; k++) phase[p][k] = h[static_cast<size_t>(p) + static_cast<size_t>(k) * static_cast<size_t>(factor)] / sum;
         }
     }
 };
@@ -1134,7 +1134,7 @@ bool read_host_color(const AnalyzerColorSlot& sl, COLORREF& out) {
 
 void load_analyzer_colors() {
     const AnalyzerColorSlot* slots = analyzer_color_slots();
-    for (int32_t i = 0; i < AC_COUNT; i++) {
+    for (int32_t i = 0; i < AnalyzerColorId::AC_COUNT; i++) {
         COLORREF c = slots[i].def;
         if (settings.analyzer.use_host_color) read_host_color(slots[i], c);
         parse_hex_color(settings.analyzer.color_override[i], c);
@@ -1351,7 +1351,7 @@ void draw_graph(HDC dc, const RECT& area, const std::vector<double>& st, const s
         const int32_t i1 = std::min(n - 1, static_cast<int32_t>(t_end * (n - 1)) + 1);
         if (i0 >= i1) return;
         pts.clear();
-        pts.reserve(static_cast<size_t>(i1 - i0 + 1));
+        pts.reserve(static_cast<size_t>(i1) - static_cast<size_t>(i0) + 1);
         for (int32_t i = i0; i <= i1; ++i) pts.push_back({ xx(i, n), yx(h[i]) });
         const ScopedPen pen(dc, PS_SOLID, 1, col);
         Polyline(dc, pts.data(), static_cast<int32_t>(pts.size()));

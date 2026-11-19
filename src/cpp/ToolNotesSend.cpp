@@ -192,9 +192,9 @@ static void func_proc_check_and_rename(void* param, EDIT_SECTION* edit) {
     for (int32_t layer = 0; layer <= max_layer; ++layer) {
         OBJECT_HANDLE obj_temp = edit->find_object(layer, 0);
         while (!obj) {
-            int32_t effect_count = edit->count_object_effect(obj_temp, GEN_TOOL_NAME(TOOL_NAME_MEDIA));
+            int32_t effect_count = edit->count_object_effect(obj_temp, gen_tool_name(TOOL_NAME_MEDIA));
             for (int32_t i = 0; i < effect_count; ++i) {
-                std::wstring indexed_filter_name = GEN_TOOL_NAME(TOOL_NAME_MEDIA);
+                std::wstring indexed_filter_name = gen_tool_name(TOOL_NAME_MEDIA);
                 if (i > 0) indexed_filter_name += std::format(L":{:d}", i);
                 LPCSTR hex_encoded_id_str = edit->get_object_item_value(obj_temp, indexed_filter_name.c_str(), notes_send_data.name);
                 if (hex_encoded_id_str && hex_encoded_id_str[0] != '\0') {
@@ -251,7 +251,7 @@ bool func_proc_audio_notes_send(FILTER_PROC_AUDIO* audio) {
             if (g_edit_handle) {
                 RenameParam rp;
                 rp.id = instance_id;
-                rp.defaultName = GEN_TOOL_NAME(TOOL_NAME_MEDIA);
+                rp.defaultName = gen_tool_name(TOOL_NAME_MEDIA);
                 rp.newName = rp.defaultName + GetNotesSendParamsString(note_num, display_id);
                 rp.oldNameCandidate = rp.defaultName + GetNotesSendParamsString(old_note, old_id);
                 if (g_edit_handle->get_edit_state() == g_edit_handle->EDIT_STATE_EDIT)
@@ -287,9 +287,9 @@ bool func_proc_audio_notes_send(FILTER_PROC_AUDIO* audio) {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_notes_send_media = {
     TYPE_AUDIO_MEDIA,
-    GEN_TOOL_NAME(TOOL_NAME_MEDIA),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME_MEDIA),
+    gen_tool_name(TOOL_NAME_MEDIA),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME_MEDIA),
     filter_items_notes_send.data(),
     nullptr,
     func_proc_audio_notes_send,

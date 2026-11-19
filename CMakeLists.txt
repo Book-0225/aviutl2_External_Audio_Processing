@@ -187,10 +187,13 @@ find_program(CLANG_TIDY_EXE NAMES clang-tidy)
 
 if(CLANG_TIDY_EXE)
     message(STATUS "Use clang-tidy : ${CLANG_TIDY_EXE}")
+    set(TIDY_SOURCES ${SOURCES})
+    list(FILTER TIDY_SOURCES EXCLUDE REGEX "vst3sdk[/\\]")
     add_custom_target(tidy
         COMMAND "${CLANG_TIDY_EXE}"
+            -quiet
             -p "${CMAKE_BINARY_DIR}"
-            ${SOURCES}
+            ${TIDY_SOURCES}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         COMMENT "Running clang-tidy"
         VERBATIM

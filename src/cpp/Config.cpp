@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <ranges>
 #include <set>
 #include <string>
 #include <vector>
@@ -42,7 +41,7 @@ void ShowBreakingChangeNotices() {
     for (auto* change : pending)
         message += std::format(L"[{}]\n{}\n\n", FormatVersionLabel(change->version), change->message);
     DbgMessage(message, LOG_WARN);
-    Version current = parseVersion(plugin_version);
+    Version current = parseVersion(eap2::plugin_version);
     Version newest_breaking = pending.back()->version;
     Version ack_to = current > newest_breaking ? current : newest_breaking;
     settings.info.acked_breaking_version = ack_to;
@@ -118,7 +117,7 @@ void ApplyToAllCategories(Func func, AppSettings& setting, const std::filesystem
 }
 
 void CreateConfig(const std::filesystem::path& path) {
-    std::ofstream{ path };
+    { std::ofstream create_file{ path }; }
     ApplyToAllCategories([](const std::wstring& categoryName, const std::vector<ConfigEntry>& entries, const std::filesystem::path& path) {
         for (auto& item : entries)
             WritePrivateProfileStringW(categoryName.c_str(), item.key.c_str(), item.defaultValue.c_str(), path.c_str());
@@ -156,11 +155,11 @@ void LoadConfig() {
         LoadCategory(categoryName, entries, path, report);
     },
                          settings, path);
-    if (parseVersion(settings.info.version) > parseVersion(plugin_version))
+    if (parseVersion(settings.info.version) > parseVersion(eap2::plugin_version))
         DbgMessage(L"設定ファイルが現在のプラグインより新しいバージョンで作成されています", LOG_WARN);
     new_settings = settings;
     if (is_new_install) {
-        settings.info.acked_breaking_version = parseVersion(plugin_version);
+        settings.info.acked_breaking_version = parseVersion(eap2::plugin_version);
         new_settings.info.acked_breaking_version = settings.info.acked_breaking_version;
         SaveConfig();
     } else {

@@ -165,9 +165,9 @@ void CleanupMaximizerResources() {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_maximizer = {
     TYPE_AUDIO_FILTER_OBJECT,
-    GEN_TOOL_NAME(TOOL_NAME),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME),
+    gen_tool_name(TOOL_NAME),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME),
     filter_items_maximizer.data(),
     nullptr,
     func_proc_maximizer,

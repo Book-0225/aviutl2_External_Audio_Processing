@@ -160,11 +160,12 @@ void PluginManager::LoadProjectState(const std::string& data) {
                             if (k == "S") {
                                 if (!v.empty()) m_sub_plugin_ids[key] = std::string(v);
                             } else {
-                                try {
-                                    int32_t idx = std::stoi(std::string(k));
-                                    int32_t pid = std::stol(std::string(v));
-                                    if (idx >= 0 && idx < 4) mapping[idx] = pid;
-                                } catch (...) {}
+                                int32_t idx = 0;
+                                int32_t pid = 0;
+                                const auto r1 = std::from_chars(k.data(), k.data() + k.size(), idx);
+                                const auto r2 = std::from_chars(v.data(), v.data() + v.size(), pid);
+                                if (r1.ec == std::errc{} && r2.ec == std::errc{} && idx >= 0 && idx < 4)
+                                    mapping[idx] = pid;
                             }
                         }
                         if (map_end == map_part.length()) break;

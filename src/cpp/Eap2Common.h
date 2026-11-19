@@ -12,24 +12,37 @@
 #include "module2.h"
 #include "plugin2.h"
 
-#include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
-#define GENERATE_STR_REPLACE(SRC_STR, REGEX_PATTERN, REPLACEMENT) []() {                          \
-    static std::wstring s = std::regex_replace(SRC_STR, std::wregex(REGEX_PATTERN), REPLACEMENT); \
-    return s.c_str();                                                                             \
-}()
+inline constexpr std::wstring& cached_regex_replace(std::wstring_view src, std::wstring_view pattern, std::wstring_view replacement) {
+    using Key = std::tuple<std::wstring, std::wstring, std::wstring>;
+    static std::mutex mtx;
+    static std::map<Key, std::wstring> cache;
+    Key key{ std::wstring(src), std::wstring(pattern), std::wstring(replacement) };
+    std::lock_guard lock(mtx);
+    if (auto it = cache.find(key); it != cache.end())
+        return it->second;
+    std::wstring out = std::regex_replace(std::wstring(src), std::wregex(std::wstring(pattern)), std::wstring(replacement));
+    return cache.emplace(std::move(key), std::move(out)).first->second;
+}
 
-#define GEN_TOOL_NAME(NAME) GENERATE_STR_REPLACE(tool_name, regex_tool_name, NAME)
-#define GEN_FILTER_INFO(NAME) GENERATE_STR_REPLACE(filter_info, regex_info_name, NAME)
+inline const wchar_t* gen_tool_name(std::wstring_view name) {
+    return cached_regex_replace(eap2::tool_name, eap2::regex_tool_name, name).c_str();
+}
+
+inline const wchar_t* gen_filter_info(std::wstring_view name) {
+    return cached_regex_replace(eap2::filter_info, eap2::regex_info_name, name).c_str();
+}
 
 extern HINSTANCE g_hinstance;
 extern LOG_HANDLE* g_log_handle;
@@ -38,7 +51,7 @@ extern CONFIG_HANDLE* g_config_handle;
 extern CACHE_HANDLE* g_cache_handle;
 extern HWND g_host_hwnd;
 
-enum LOG_TYPE {
+enum LOG_TYPE : uint8_t {
     LOG_NONE,
     LOG_VERBOSE,
     LOG_INFO,
@@ -46,7 +59,7 @@ enum LOG_TYPE {
     LOG_ERROR
 };
 
-inline void DbgPrint(const std::wstring& message, std::optional<LOG_TYPE> log_type = std::nullopt) {
+inline constexpr void DbgPrint(const std::wstring& message, std::optional<LOG_TYPE> log_type = std::nullopt) {
 #ifdef _DEBUG
     std::wstring debug_string_type = L"";
     switch (log_type.value_or(LOG_INFO)) {
@@ -93,7 +106,7 @@ inline void DbgPrint(const std::wstring& message, std::optional<LOG_TYPE> log_ty
     }
 }
 
-inline bool DbgMessage(const std::wstring& lpText, std::optional<LOG_TYPE> log_type = std::nullopt) {
+inline constexpr bool DbgMessage(const std::wstring& lpText, std::optional<LOG_TYPE> log_type = std::nullopt) {
     std::wstring lpCaption = L"EAP2";
     UINT uType = MB_OK;
     LOG_TYPE type = log_type.value_or(LOG_INFO);
@@ -138,7 +151,7 @@ inline LPCWSTR TrTextPersist(LPCWSTR text) {
     return pool.emplace(translated ? translated : text).first->c_str();
 }
 
-inline Version parseVersion(std::wstring_view v) {
+inline constexpr Version parseVersion(std::wstring_view v) {
     try {
         return ParseVersionStrict(v);
     } catch (...) {
@@ -156,9 +169,9 @@ inline std::filesystem::path GetDllPath() {
     return dllPath;
 }
 
-#define TYPE_AUDIO_FILTER_OBJECT (FILTER_PLUGIN_TABLE::FLAG_AUDIO | FILTER_PLUGIN_TABLE::FLAG_FILTER)
-#define TYPE_VIDEO_MEDIA (FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT)
-#define TYPE_AUDIO_MEDIA (FILTER_PLUGIN_TABLE::FLAG_AUDIO | FILTER_PLUGIN_TABLE::FLAG_INPUT)
+static constexpr auto TYPE_AUDIO_FILTER_OBJECT = FILTER_PLUGIN_TABLE::FLAG_AUDIO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
+static constexpr auto TYPE_VIDEO_MEDIA = FILTER_PLUGIN_TABLE::FLAG_VIDEO | FILTER_PLUGIN_TABLE::FLAG_INPUT;
+static constexpr auto TYPE_AUDIO_MEDIA = FILTER_PLUGIN_TABLE::FLAG_AUDIO | FILTER_PLUGIN_TABLE::FLAG_INPUT;
 
 extern std::mutex g_task_queue_mutex;
 extern std::vector<std::function<void()>> g_main_thread_tasks;

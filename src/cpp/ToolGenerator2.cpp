@@ -136,9 +136,9 @@ void CleanupGeneratorResources2() {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_generator2 = {
     TYPE_AUDIO_MEDIA,
-    GEN_TOOL_NAME(TOOL_NAME),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME),
+    gen_tool_name(TOOL_NAME),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME),
     filter_items_generator2.data(),
     nullptr,
     func_proc_audio_generator2,

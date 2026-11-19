@@ -475,9 +475,9 @@ static void func_proc_check_and_rename(void* param, EDIT_SECTION* edit) {
     for (int32_t layer = 0; layer <= max_layer; ++layer) {
         OBJECT_HANDLE obj_temp = edit->find_object(layer, 0);
         while (!obj) {
-            int32_t effect_count = edit->count_object_effect(obj_temp, GEN_TOOL_NAME(TOOL_NAME));
+            int32_t effect_count = edit->count_object_effect(obj_temp, gen_tool_name(TOOL_NAME));
             for (int32_t i = 0; i < effect_count; ++i) {
-                std::wstring indexed_filter_name = GEN_TOOL_NAME(TOOL_NAME);
+                std::wstring indexed_filter_name = gen_tool_name(TOOL_NAME);
                 if (i > 0) indexed_filter_name += std::format(L":{:d}", i);
                 LPCSTR hex_encoded_id_str = edit->get_object_item_value(obj_temp, indexed_filter_name.c_str(), midi_visualizer_data_param.name);
                 if (hex_encoded_id_str && hex_encoded_id_str[0] != '\0') {
@@ -529,11 +529,11 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
             if (data.parser.Load(currentPath)) {
                 data.RebuildNotes();
                 data.isLoaded = true;
-                if (_wcsicmp(last_midi_path.value->last_midi_path, currentPath.c_str())) g_main_thread_tasks.push_back([midi_visualizer_id, currentPath, data] {
+                if (_wcsicmp(last_midi_path.value->last_midi_path, currentPath.c_str()) != 0) g_main_thread_tasks.push_back([midi_visualizer_id, currentPath, data] {
                     if (g_edit_handle) {
                         RenameParam rp;
                         rp.id = midi_visualizer_id;
-                        rp.defaultName = GEN_TOOL_NAME(TOOL_NAME);
+                        rp.defaultName = gen_tool_name(TOOL_NAME);
                         rp.newName = std::format(L"{} ({})", rp.defaultName, currentPath.filename().wstring());
                         if (!data.lastFilePath.empty())
                             rp.oldNameCandidate = std::format(L"{} ({})", rp.defaultName, data.lastFilePath.filename().wstring());
@@ -615,7 +615,7 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
             double clamped = std::max(0.0, std::min(localSec, timeTotal));
             double globalFrame = static_cast<double>(video->object->frame_s) + clamped * framesPerSec;
             double value = fallback;
-            if (!video->edit->get_object_track_value(selfObj, GEN_TOOL_NAME(TOOL_NAME), item, globalFrame, &value))
+            if (!video->edit->get_object_track_value(selfObj, gen_tool_name(TOOL_NAME), item, globalFrame, &value))
                 return fallback;
             return value;
         };
@@ -644,11 +644,13 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
         double hi = std::fabs(target);
         double frameLen = (framesPerSec > 0) ? (1.0 / framesPerSec) : (1.0 / 30.0);
         double accumTick = 0.0;
-        for (double t = 0.0; t < hi; t += frameLen) {
-            double dt = std::min(frameLen, hi - t);
-            double mid = sign * (t + dt * 0.5);
-            double rate = InstantTempoTickRate(mid);
-            double spd = GetTrackValueAt(L"速度", mid, track_speed_mul.value);
+        const int64_t steps = static_cast<int64_t>(std::ceil(hi / frameLen));
+        for (int64_t i = 0; i < steps; i++) {
+            const double t = static_cast<double>(i) * frameLen;
+            const double dt = std::min(frameLen, hi - t);
+            const double mid = sign * (t + dt * 0.5);
+            const double rate = InstantTempoTickRate(mid);
+            const double spd = GetTrackValueAt(L"速度", mid, track_speed_mul.value);
             accumTick += dt * rate * spd;
         }
         currentTick = static_cast<int64_t>(sign * accumTick);
@@ -1213,9 +1215,9 @@ void CleanupMidiVisualizerResources() {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_midi_visualizer = {
     TYPE_VIDEO_MEDIA,
-    GEN_TOOL_NAME(TOOL_NAME),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME),
+    gen_tool_name(TOOL_NAME),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME),
     filter_items_midi_visualizer.data(),
     func_proc_video_midi_visualizer,
     nullptr,

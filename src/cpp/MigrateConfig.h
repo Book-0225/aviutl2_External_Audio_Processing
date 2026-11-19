@@ -17,15 +17,15 @@ int32_t GetConfigVersion(const std::filesystem::path& path) {
 inline bool MigrateConfig(const std::filesystem::path& path) {
     int32_t version = GetConfigVersion(path);
 
-    if (version == _wtoi(CONFIG_VERSION))
+    if (version == _wtoi(eap2::config_version))
         return true;
 
-    if (version < 0 || version > _wtoi(CONFIG_VERSION)) {
+    if (version < 0 || version > _wtoi(eap2::config_version)) {
         DbgMessage(std::format(L"{}: {:d}\nデフォルト設定で読み込まれました。", TrText(L"設定ファイルのバージョン異常"), version), LOG_ERROR);
         return false;
     }
 
-    while (version < _wtoi(CONFIG_VERSION)) {
+    while (version < _wtoi(eap2::config_version)) {
         switch (version) {
             case 0:
                 if (!Migrate0To1(path))
@@ -38,6 +38,6 @@ inline bool MigrateConfig(const std::filesystem::path& path) {
         }
     }
 
-    WritePrivateProfileStringW(L"Info", L"ConfigVersion", CONFIG_VERSION, path.c_str());
+    WritePrivateProfileStringW(L"Info", L"ConfigVersion", eap2::config_version, path.c_str());
     return true;
 }

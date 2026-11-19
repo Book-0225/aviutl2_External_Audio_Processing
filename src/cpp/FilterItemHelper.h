@@ -1,7 +1,11 @@
 ﻿#pragma once
+
+// clang-format off
+#include <Windows.h>
+#include <cstdint>
+// clang-format on
 #include "filter2.h"
 
-#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>

@@ -163,7 +163,7 @@ int64_t MidiParser::GetTickAtTime(double time) const {
     --it;
     double dt = time - it->time;
     double ticks = dt * 1000000.0 * m_tpqn / it->mpqn;
-    return it->tick + static_cast<int64_t>(ticks + 0.5);
+    return it->tick + std::llround(ticks);
 }
 
 double MidiParser::GetTimeAtTick(double tick) const {

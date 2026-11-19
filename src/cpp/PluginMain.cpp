@@ -7,42 +7,9 @@
 #include <algorithm>
 #include <unordered_set>
 
-#define STR2(x) L#x
-
-#define VST_ATTRIBUTION L"VST is a registered trademark of Steinberg Media Technologies GmbH."
-#ifdef _DEBUG
-#define DEBUG_PREFIX L"-dev"
-#else
-#define DEBUG_PREFIX L""
-#endif
-#define PLUGIN_AUTHOR L"BOOK25"
-#define FILTER_NAME L"External Audio Processing 2"
-#define FILTER_NAME_SHORT L"EAP2"
-#define REGEX_FILTER_NAME L"filter_name"
-#define REGEX_TOOL_NAME L"tool_name"
-#define MINIMUM_VERSION 2011700
-
-#define FILTER_NAME_MEDIA_FMT(name) (name L" (Media)")
-#define TOOL_NAME_FMT(name, regex) (name L" " regex)
-#define FILTER_INFO_FMT(name, regex, ver, debug, author) (name L" " regex L" " ver debug L" by " author)
-#define PLUGIN_INFO_FMT(name, attr) (name L" Info: " attr)
-
-constexpr wchar_t filter_name[] = FILTER_NAME;
-constexpr wchar_t filter_name_media[] = FILTER_NAME_MEDIA_FMT(FILTER_NAME);
-constexpr wchar_t tool_name[] = TOOL_NAME_FMT(FILTER_NAME, REGEX_TOOL_NAME);
-constexpr wchar_t filter_info[] = FILTER_INFO_FMT(FILTER_NAME, REGEX_FILTER_NAME, PLUGIN_VERSION, DEBUG_PREFIX, PLUGIN_AUTHOR);
-constexpr wchar_t plugin_info[] = PLUGIN_INFO_FMT(FILTER_NAME_SHORT, VST_ATTRIBUTION);
-
-constexpr wchar_t regex_info_name[] = REGEX_FILTER_NAME;
-constexpr wchar_t regex_tool_name[] = REGEX_TOOL_NAME;
-constexpr wchar_t label[] = FILTER_NAME_SHORT;
-constexpr wchar_t plugin_version[] = PLUGIN_VERSION;
-
-constexpr wchar_t EAP2_MW_CLASS[] = L"EAP2_MessageWindowClass";
-
 COMMON_PLUGIN_TABLE common_plugin_table = {
-    filter_name,
-    plugin_info,
+    eap2::filter_name.c_str(),
+    eap2::plugin_info.c_str(),
 };
 
 static constexpr std::array all_plugins{
@@ -155,7 +122,7 @@ void CALLBACK TimerProc(HWND, UINT, UINT_PTR, DWORD) {
     if (g_hMessageWindow) PostMessage(g_hMessageWindow, WM_APP_EXECUTE_TASKS, 0, 0);
 }
 
-template <typename T, std::size_t N>
+template <typename T, size_t N>
 std::vector<T> GetModule(const std::array<T, N>& plugins, const AppSettings& setting) {
     std::unordered_set<T> disable_set;
     auto add_if = [&](bool condition, auto target) {
@@ -331,11 +298,11 @@ void func_proc_file_drop_midi(EDIT_SECTION* edit, LPCWSTR file) {
 EXTERN_C __declspec(dllexport) bool InitializePlugin(DWORD version) {
     // RequiredVersion()実装前のバージョン用
     if (version < 2003300) {
-        std::wstring message = std::format(L"AviUtl2のバージョンが古すぎます。\n最低バージョン: {:d}", MINIMUM_VERSION);
+        std::wstring message = std::format(L"AviUtl2のバージョンが古すぎます。\n最低バージョン: {:d}", eap2::minimum_version);
         MessageBoxW(NULL, message.c_str(), L"EAP2 Error", MB_OK | MB_ICONERROR);
         return false;
     }
-    if (version < MINIMUM_VERSION)
+    if (version < eap2::minimum_version)
         return true;
 
     LoadConfig();
@@ -354,7 +321,7 @@ EXTERN_C __declspec(dllexport) bool InitializePlugin(DWORD version) {
     WNDCLASSW wc = {};
     wc.lpfnWndProc = MessageWndProc;
     wc.hInstance = g_hinstance;
-    wc.lpszClassName = EAP2_MW_CLASS;
+    wc.lpszClassName = eap2::EAP2_MW_CLASS;
     if (!RegisterClassW(&wc)) {
         AudioPluginFactory::Uninitialize();
         CoUninitialize();
@@ -363,7 +330,7 @@ EXTERN_C __declspec(dllexport) bool InitializePlugin(DWORD version) {
 
     g_hMessageWindow = CreateWindowW(wc.lpszClassName, L"EAP2 Message Window", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, g_hinstance, nullptr);
     if (!g_hMessageWindow) {
-        UnregisterClassW(EAP2_MW_CLASS, g_hinstance);
+        UnregisterClassW(eap2::EAP2_MW_CLASS, g_hinstance);
         AudioPluginFactory::Uninitialize();
         CoUninitialize();
         DbgMessage(TrText(L"メッセージウィンドウの作成に失敗しました。"), LOG_ERROR);
@@ -382,7 +349,7 @@ EXTERN_C __declspec(dllexport) void UninitializePlugin() {
         DestroyWindow(g_hMessageWindow);
         g_hMessageWindow = nullptr;
     }
-    UnregisterClassW(EAP2_MW_CLASS, g_hinstance);
+    UnregisterClassW(eap2::EAP2_MW_CLASS, g_hinstance);
     CleanupMainFilterResources();
     AudioPluginFactory::Uninitialize();
     CoUninitialize();
@@ -437,5 +404,5 @@ EXTERN_C __declspec(dllexport) void RegisterPlugin(HOST_APP_TABLE* host) {
 }
 
 EXTERN_C __declspec(dllexport) DWORD RequiredVersion() {
-    return MINIMUM_VERSION;
+    return eap2::minimum_version;
 }

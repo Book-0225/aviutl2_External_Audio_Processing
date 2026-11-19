@@ -219,9 +219,9 @@ void CleanupDynamicsResources() {
 
 FILTER_PLUGIN_TABLE filter_plugin_table_dynamics = {
     TYPE_AUDIO_FILTER_OBJECT,
-    GEN_TOOL_NAME(TOOL_NAME),
-    label,
-    GEN_FILTER_INFO(TOOL_NAME),
+    gen_tool_name(TOOL_NAME),
+    eap2::label.c_str(),
+    gen_filter_info(TOOL_NAME),
     filter_items_dynamics.data(),
     nullptr,
     func_proc_audio_dynamics,

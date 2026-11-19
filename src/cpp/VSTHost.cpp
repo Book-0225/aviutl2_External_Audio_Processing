@@ -472,8 +472,7 @@ std::vector<IAudioPluginHost::SubPluginInfo> VstHost::Impl::EnumerateSubPlugins(
 
     int32_t numClasses = rawFactory->countClasses();
     for (int32_t i = 0; i < numClasses; ++i) {
-        Steinberg::PClassInfo ci;
-        memset(&ci, 0, sizeof(Steinberg::PClassInfo));
+        Steinberg::PClassInfo ci{};
         if (rawFactory->getClassInfo(i, &ci) != Steinberg::kResultOk) continue;
 
         std::string cid_str;
@@ -509,8 +508,7 @@ bool VstHost::Impl::LoadPlugin(const std::filesystem::path& path, double sampleR
 
     int32_t numClasses = rawFactory->countClasses();
     for (int32_t i = 0; i < numClasses; ++i) {
-        Steinberg::PClassInfo ci;
-        memset(&ci, 0, sizeof(Steinberg::PClassInfo));
+        Steinberg::PClassInfo ci{};
         if (rawFactory->getClassInfo(i, &ci) != Steinberg::kResultOk) continue;
         std::string cid_str;
         cid_str.reserve(32);

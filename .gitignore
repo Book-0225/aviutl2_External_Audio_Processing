@@ -17,6 +17,5 @@ build/
 !THIRD_PARTY_LICENSES.md
 out/
 version.txt
-.clang-tidy
 *.ps1
 !scripts/*
