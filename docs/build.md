@@ -6,11 +6,11 @@
 
 ビルド確認環境は以下の通りです。
 
-- CMake: 4.4.4
+- CMake: 4.5.1
 - Ninja: 1.13.2
 - GCC: 16.2.0
-- llvm-mingw: 23.1.5
-- VS2026: 18.11.3
+- llvm-mingw: 23.1.6
+- VS2026: 18.12.1
 
 全ての環境でのビルドが成功することを保証するものではありません。
 
@@ -19,7 +19,7 @@
 - CMake 4.3以降
 - Git
 - aviutl2 CLI
-- pwsh(リリースノートを生成する場合のみ)
+- PowerShell7 or Python3.12以降(リリースノートを生成する場合のみ)
 - C++23に対応した各種ツールチェーン(どれか一つ以上)
   - GCC: MinGW-w64
   - Clang: llvm-mingw
@@ -31,9 +31,8 @@
 
 1. `git clone --recursive https://github.com/Book-0225/aviutl2_External_Audio_Processing.git`
 2. `cd aviutl2_External_Audio_Processing`
-3. `pwsh  -ExecutionPolicy Bypass -File ./scripts/setup_sdk.ps1`
-4. `cmake -S ./ -B ./build -DCMAKE_BUILD_TYPE:STRING=Release -Wno-unused-cli -G "Ninja`
-5. `au2 release`
+3. `cmake -S ./ -B ./build -DCMAKE_BUILD_TYPE:STRING=Release -Wno-unused-cli -G "Ninja`
+4. `au2 release`
 
 上記の通り実行すると`build/bin/External_Audio_Processing2.aux2`と`release/External_Audio_Processing2.au2pkg.zip`が生成されるはずです。
 
@@ -45,8 +44,7 @@
 
 1. `git clone --recursive https://github.com/Book-0225/aviutl2_External_Audio_Processing.git`
 2. `cd aviutl2_External_Audio_Processing`
-3. `pwsh  -ExecutionPolicy Bypass -File ./scripts/setup_sdk.ps1`
-4. `cmake -S ./ -B ./build -Wno-unused-cli -G "Visual Studio 18 2026`
-5. `au2 release`
+3. `cmake -S ./ -B ./build -Wno-unused-cli -G "Visual Studio 18 2026`
+4. `au2 release`
 
 上記の通り実行すると`build/bin/External_Audio_Processing2.aux2`と`release/External_Audio_Processing2.au2pkg.zip`が生成されるはずです。
