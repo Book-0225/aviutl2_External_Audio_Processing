@@ -9,7 +9,7 @@
 - CMake: 4.5.1
 - Ninja: 1.13.2
 - GCC: 16.2.0
-- llvm-mingw: 23.1.6
+- llvm-mingw: 23.1.7
 - VS2026: 18.12.1
 
 全ての環境でのビルドが成功することを保証するものではありません。
@@ -46,5 +46,15 @@
 2. `cd aviutl2_External_Audio_Processing`
 3. `cmake -S ./ -B ./build -Wno-unused-cli -G "Visual Studio 18 2026`
 4. `au2 release`
+
+上記の通り実行すると`build/bin/External_Audio_Processing2.aux2`と`release/External_Audio_Processing2.au2pkg.zip`が生成されるはずです。
+
+## ビルド手順(開発コンテナ)
+
+- 現状仮設計ですが、gitと開発コンテナだけあれば使えるはずです。
+
+1. `git clone --recursive https://github.com/Book-0225/aviutl2_External_Audio_Processing.git`
+2. クローンしたフォルダを開発コンテナで開く
+3. `au2 release`
 
 上記の通り実行すると`build/bin/External_Audio_Processing2.aux2`と`release/External_Audio_Processing2.au2pkg.zip`が生成されるはずです。
