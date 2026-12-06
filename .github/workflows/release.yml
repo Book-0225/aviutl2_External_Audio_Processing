@@ -21,7 +21,8 @@ jobs:
         timeout-minutes: 45
 
         steps:
-            - uses: actions/checkout@v7.0.1
+            - name: Checkout
+              uses: actions/checkout@v7.0.1
               with:
                   submodules: recursive
 
@@ -46,40 +47,23 @@ jobs:
                     }
                   }
 
-            - name: Resolve latest aviutl2-cli version
-              id: aviutl2-cli-version
-              shell: pwsh
-              run: |
-                  $response = Invoke-RestMethod `
-                      -Uri "https://crates.io/api/v1/crates/aviutl2-cli" `
-                      -Headers @{ "User-Agent" = "aviutl2-release-workflow" }
-                  $version = $response.crate.max_stable_version
-                  "version=$version" >> $env:GITHUB_OUTPUT
+            - name: Setup cargo-binstall
+              uses: cargo-bins/cargo-binstall@v1.29.0
 
-            - name: Cache cargo (aviutl2-cli)
-              id: cargo-cache
-              uses: actions/cache@v6.1.0
-              with:
-                  path: |
-                      ~\.cargo\bin
-                      ~\.cargo\registry
-                  key: windows-2025-vs2026-cargo-aviutl2-cli-${{ steps.aviutl2-cli-version.outputs.version }}
-
-            - name: Install aviutl2-cli
-              if: steps.cargo-cache.outputs.cache-hit != 'true'
+            - name: Get aviutl2-cli
               shell: pwsh
-              run: cargo install aviutl2-cli --version ${{ steps.aviutl2-cli-version.outputs.version }} --locked
+              run: cargo binstall aviutl2-cli --no-confirm
 
             - name: Prepare Build
               run: cmake -S ./ -B ./build -Wno-unused-cli -G "Visual Studio 18 2026"
 
             - name: Package
+              shell: pwsh
               run: au2 release
 
             - name: Read Release Notes
               shell: pwsh
-              run: |
-                  ./scripts/get_release_notes.ps1 -Version "${{ steps.version.outputs.version }}" | Out-File release_notes.md -Encoding utf8
+              run: ./scripts/get_release_notes.ps1 -Version "${{ steps.version.outputs.version }}" | Out-File release_notes.md -Encoding utf8
 
 
             - name: Verify Outputs
@@ -107,7 +91,7 @@ jobs:
 
             - name: Create Release
               if: ${{ !inputs.dry_run }}
-              uses: softprops/action-gh-release@v3.0.4
+              uses: softprops/action-gh-release@v3.0.5
               with:
                   tag_name: v${{ steps.version.outputs.version }}
                   name: v${{ steps.version.outputs.version }}
