@@ -14,10 +14,8 @@ def main():
     converted = 0
     for path in root.rglob("*.h"):
         data = path.read_bytes()
-        if data.startswith(UTF8_BOM):
-            continue
         text = data.decode("cp932")
-        path.write_bytes(UTF8_BOM + text.encode("utf-8"))
+        path.write_bytes(text.encode("utf-8"))
         print(f"  {path}")
         converted += 1
     print(f"Converted {converted} file(s).")

@@ -1,4 +1,4 @@
-﻿#include "MidiParser.h"
+#include "MidiParser.h"
 
 #include <algorithm>
 #include <cstring>

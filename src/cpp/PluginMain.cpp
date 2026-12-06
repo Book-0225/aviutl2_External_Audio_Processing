@@ -1,4 +1,4 @@
-﻿#include "AudioPluginFactory.h"
+#include "AudioPluginFactory.h"
 #include "Eap2Common.h"
 #include "Eap2Config.h"
 #include "MidiParser.h"

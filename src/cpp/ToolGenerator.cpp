@@ -1,4 +1,4 @@
-﻿#include "Avx2Utils.h"
+#include "Avx2Utils.h"
 #include "Eap2Common.h"
 #include "Eap2Config.h"
 #include "FilterItemHelper.h"

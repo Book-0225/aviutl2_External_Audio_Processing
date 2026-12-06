@@ -126,7 +126,7 @@ add_compile_definitions(
 )
 if(MSVC)
     string(REGEX REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-    add_compile_options(/EHa /Zc:__cplusplus)
+    add_compile_options(/EHa /Zc:__cplusplus /utf-8)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     add_compile_options(-mavx2 -mfma -Wno-pragma-pack)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

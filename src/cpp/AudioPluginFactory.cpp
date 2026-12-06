@@ -1,4 +1,4 @@
-﻿#include "AudioPluginFactory.h"
+#include "AudioPluginFactory.h"
 
 #include "ClapHost.h"
 #include "VstHost.h"

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "AnalyzerColor.h"
 #include "Eap2Common.h"
 

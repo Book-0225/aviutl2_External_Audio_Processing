@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "Eap2Version.h"
 
 #include <Windows.h>

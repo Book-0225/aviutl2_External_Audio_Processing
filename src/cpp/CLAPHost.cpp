@@ -1,4 +1,4 @@
-﻿#include "ClapHost.h"
+#include "ClapHost.h"
 
 #include "Eap2Config.h"
 #include "StringUtils.h"

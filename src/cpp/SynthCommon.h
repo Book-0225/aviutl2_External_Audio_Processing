@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "Eap2Common.h"
 
 #include <algorithm>

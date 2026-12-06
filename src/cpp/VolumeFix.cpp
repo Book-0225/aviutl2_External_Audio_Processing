@@ -1,4 +1,4 @@
-﻿#include "VolumeFix.h"
+#include "VolumeFix.h"
 
 #include "AnalyzerColor.h"
 #include "Avx2Utils.h"

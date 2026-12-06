@@ -1,4 +1,4 @@
-﻿#include "AnalyzerColor.h"
+#include "AnalyzerColor.h"
 #include "Eap2Common.h"
 #include "Eap2Config.h"
 #include "VolumeFix.h"

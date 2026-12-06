@@ -1,4 +1,4 @@
-﻿#include "Eap2Common.h"
+#include "Eap2Common.h"
 
 #include <algorithm>
 #include <cmath>

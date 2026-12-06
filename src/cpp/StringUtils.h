@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <charconv>
 #include <compressapi.h>
 #include <cstdint>

@@ -1,4 +1,4 @@
-﻿#include "VstHost.h"
+#include "VstHost.h"
 
 #include "Avx2Utils.h"
 #include "Eap2Common.h"
