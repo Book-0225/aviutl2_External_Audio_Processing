@@ -157,15 +157,23 @@ if(TARGET validator)
     set_target_properties(validator PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()
 
-add_executable(cp932_to_utf8 tools/cpp/cp932_to_utf8.cpp)
+if(CMAKE_CROSSCOMPILING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(EAP2_CP932_CONVERTER "${Python3_EXECUTABLE};${CMAKE_CURRENT_SOURCE_DIR}/scripts/cp932_to_utf8.py")
+    set(EAP2_CP932_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/cp932_to_utf8.py")
+else()
+    add_executable(cp932_to_utf8 tools/cpp/cp932_to_utf8.cpp)
+    set(EAP2_CP932_CONVERTER "$<TARGET_FILE:cp932_to_utf8>")
+    set(EAP2_CP932_DEPENDS cp932_to_utf8)
+endif()
 
 set(EAP2_SDK_STAMP "${CMAKE_BINARY_DIR}/aviutl2_sdk.stamp")
 add_custom_command(
     OUTPUT "${EAP2_SDK_STAMP}"
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
-    COMMAND $<TARGET_FILE:cp932_to_utf8> "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
+    COMMAND ${EAP2_CP932_CONVERTER} "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
     COMMAND ${CMAKE_COMMAND} -E touch "${EAP2_SDK_STAMP}"
-    DEPENDS cp932_to_utf8
+    DEPENDS ${EAP2_CP932_DEPENDS}
     COMMENT "Fetching AviUtl2 SDK"
     VERBATIM
 )
@@ -173,9 +181,9 @@ add_custom_target(fetch_sdk DEPENDS "${EAP2_SDK_STAMP}")
 
 add_custom_target(fetch_sdk_force
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
-    COMMAND $<TARGET_FILE:cp932_to_utf8> "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
+    COMMAND ${EAP2_CP932_CONVERTER} "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
     COMMAND ${CMAKE_COMMAND} -E touch "${EAP2_SDK_STAMP}"
-    DEPENDS cp932_to_utf8
+    DEPENDS ${EAP2_CP932_DEPENDS}
     COMMENT "Force re-fetching AviUtl2 SDK"
     VERBATIM
 )
