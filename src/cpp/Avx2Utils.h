@@ -2,6 +2,7 @@
 
 // clang-format off
 #include <windows.h>
+#include <cstddef>
 #include <cstdint>
 // clang-format on
 #include "filter2.h"
