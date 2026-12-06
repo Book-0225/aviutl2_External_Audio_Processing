@@ -20,3 +20,8 @@ version.txt
 *.ps1
 !scripts/*
 CMakeUserPresets.json
+.devcontainer/*
+!.devcontainer/devcontainer.json
+!.devcontainer/Dockerfile
+!.devcontainer/init-devcontainer.sh
+!.devcontainer/mingw64.cmake

@@ -1,7 +1,7 @@
 #pragma once
 #include "Eap2Version.h"
 
-#include <Windows.h>
+#include <windows.h>
 #include <cstdint>
 #include <format>
 #include <string>

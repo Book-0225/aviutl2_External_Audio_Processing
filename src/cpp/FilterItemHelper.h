@@ -1,7 +1,7 @@
 #pragma once
 
 // clang-format off
-#include <Windows.h>
+#include <windows.h>
 #include <cstdint>
 // clang-format on
 #include "filter2.h"

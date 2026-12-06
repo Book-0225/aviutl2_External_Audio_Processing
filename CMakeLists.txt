@@ -218,8 +218,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 link_directories(${CMAKE_SOURCE_DIR}/lib)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    Cabinet.lib
-    Crypt32.lib
+    cabinet.lib
+    crypt32.lib
     rpcrt4.lib
     sdk
     pluginterfaces
