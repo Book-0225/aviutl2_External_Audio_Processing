@@ -19,3 +19,4 @@ out/
 version.txt
 *.ps1
 !scripts/*
+CMakeUserPresets.json
