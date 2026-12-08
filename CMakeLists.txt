@@ -49,7 +49,7 @@ set(_eap2_header "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/Eap2Version.h")
 if(EXISTS "${_eap2_header}")
     file(READ "${_eap2_header}" _eap2_header_text ENCODING UTF-8)
     string(REGEX REPLACE
-        "(#define[ \t]+PLUGIN_VERSION[ \t]+L\"v)[0-9a-zA-Z.-]+"
+        "(inline[ \t]+constexpr[ \t]+wchar_t[ \t]+PLUGIN_VERSION\\[\\][ \t]*=[ \t]*L\"v)[0-9a-zA-Z.-]+"
         "\\1${EAP2_VERSION}"
         _eap2_header_text "${_eap2_header_text}")
     file(WRITE "${_eap2_header}" "${_eap2_header_text}")
