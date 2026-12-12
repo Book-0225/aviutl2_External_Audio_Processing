@@ -84,10 +84,13 @@ class WindowController : public IPlugFrame {
   public:
     WindowController(IPlugView* view, HWND parent)
         : plugView(view), parentWindow(parent), m_refCount(1) {}
+
     ~WindowController() {}
+
     void connect() {
         if (plugView) plugView->setFrame(this);
     }
+
     void disconnect() {
         if (plugView) plugView->setFrame(nullptr);
     }
@@ -101,7 +104,9 @@ class WindowController : public IPlugFrame {
         *obj = nullptr;
         return kNoInterface;
     }
+
     uint32_t PLUGIN_API addRef() override { return ++m_refCount; }
+
     uint32_t PLUGIN_API release() override {
         if (--m_refCount == 0) {
             delete this;
@@ -109,6 +114,7 @@ class WindowController : public IPlugFrame {
         }
         return m_refCount;
     }
+
     tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* newSize) override {
         if (view == plugView && newSize && parentWindow) {
             RECT rc = { 0, 0, static_cast<long>(newSize->right - newSize->left), static_cast<long>(newSize->bottom - newSize->top) };
@@ -130,20 +136,27 @@ class WindowController : public IPlugFrame {
 class HostComponentHandler : public IComponentHandler {
   public:
     std::atomic<int32_t> lastTouchedParamID{ -1 };
+
     tresult PLUGIN_API beginEdit(ParamID tag) override { return kResultOk; }
+
     tresult PLUGIN_API performEdit(ParamID tag, ParamValue valueNormalized) override {
         lastTouchedParamID.store(static_cast<int32_t>(tag));
         return kResultOk;
     }
+
     tresult PLUGIN_API endEdit(ParamID tag) override { return kResultOk; }
+
     tresult PLUGIN_API restartComponent(int32_t flags) override { return kResultOk; }
+
     tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override {
         QUERY_INTERFACE(iid, obj, IComponentHandler::iid, IComponentHandler)
         QUERY_INTERFACE(iid, obj, FUnknown::iid, FUnknown)
         *obj = nullptr;
         return kNoInterface;
     }
+
     uint32_t PLUGIN_API addRef() override { return ++refCount; }
+
     uint32_t PLUGIN_API release() override {
         if (--refCount == 0) {
             delete this;
@@ -185,14 +198,17 @@ static tresult SafeProcessCall(IAudioProcessor* processor, ProcessData& data) {
 class EventList : public IEventList {
   public:
     EventList() {}
+
     virtual ~EventList() {}
 
     int32_t PLUGIN_API getEventCount() override { return std::ssize(events); }
+
     tresult PLUGIN_API getEvent(int32_t index, Event& e) override {
         if (index < 0 || index >= std::ssize(events)) return kResultFalse;
         e = events[index];
         return kResultOk;
     }
+
     tresult PLUGIN_API addEvent(Event& e) override {
         events.push_back(e);
         return kResultOk;
@@ -207,7 +223,9 @@ class EventList : public IEventList {
         *obj = nullptr;
         return kNoInterface;
     }
+
     uint32_t PLUGIN_API addRef() override { return 1; }
+
     uint32_t PLUGIN_API release() override { return 1; }
 
     void clear() { events.clear(); }
@@ -218,18 +236,22 @@ class EventList : public IEventList {
 
 struct VstHost::Impl {
     std::vector<float> dummyBuffer;
+
     Impl(HINSTANCE hInst)
         : hInstance(hInst), isReady(false) {
         dummyBuffer.assign(4096, 0.0f);
     }
+
     ~Impl() { ReleasePlugin(); }
 
     static std::vector<IAudioPluginHost::SubPluginInfo> EnumerateSubPlugins(const std::filesystem::path& path);
     bool LoadPlugin(const std::filesystem::path& path, double sampleRate, int32_t blockSize, const std::string& subPluginId);
+
     std::string GetLoadedSubPluginId() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return currentSubPluginId;
     }
+
     void ProcessAudio(const float* inL, const float* inR, float* outL, float* outR, int32_t numSamples, int32_t numChannels, int64_t currentSampleIndex, double bpm, int32_t tsNum, int32_t tsDenom, const std::vector<MidiEvent>& midiEvents);
     void Reset(int64_t currentSampleIndex, double bpm, int32_t timeSigNum, int32_t timeSigDenom);
     void ShowGui();
@@ -237,14 +259,17 @@ struct VstHost::Impl {
     std::string GetState();
     bool SetState(const std::string& state_b64);
     void ReleasePlugin();
+
     bool IsGuiVisible() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return guiWindow && IsWindow(guiWindow);
     }
+
     double GetSampleRate() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return currentSampleRate;
     }
+
     std::filesystem::path GetPluginPath() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return currentPluginPath;
@@ -281,6 +306,7 @@ struct VstHost::Impl {
         ParamID id;
         ParamValue value;
     };
+
     std::vector<PendingParamChange> paramQueue;
     std::mutex paramQueueMutex;
 
@@ -429,6 +455,7 @@ struct VstHost::Impl {
         inPtrsCache.clear();
         outPtrsCache.clear();
     }
+
     void RequestStopAllNotes() {
         pendingStopNotes = true;
     }
@@ -1171,6 +1198,7 @@ bool VstHost::Impl::SetState(const std::string& state_b64) {
 
 VstHost::VstHost(HINSTANCE hInstance)
     : m_impl(std::make_unique<Impl>(hInstance)) {}
+
 VstHost::~VstHost() = default;
 
 bool VstHost::LoadPlugin(const std::filesystem::path& path, double sampleRate, int32_t blockSize, const std::string& subPluginId) {
@@ -1200,27 +1228,35 @@ void VstHost::ProcessAudio(const float* inL, const float* inR, float* outL, floa
 void VstHost::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSigNum, int32_t timeSigDenom) {
     m_impl->Reset(currentSampleIndex, bpm, timeSigNum, timeSigDenom);
 }
+
 void VstHost::ShowGui() {
     m_impl->ShowGui();
 }
+
 void VstHost::HideGui() {
     m_impl->HideGui();
 }
+
 std::string VstHost::GetState() {
     return m_impl->GetState();
 }
+
 bool VstHost::SetState(const std::string& state_b64) {
     return m_impl->SetState(state_b64);
 }
+
 void VstHost::Cleanup() {
     m_impl->ReleasePlugin();
 }
+
 bool VstHost::IsGuiVisible() const {
     return m_impl->IsGuiVisible();
 }
+
 std::filesystem::path VstHost::GetPluginPath() const {
     return m_impl->GetPluginPath();
 }
+
 void VstHost::SetParameter(uint32_t paramId, float value) {
     if (m_impl) {
         m_impl->SetParameter(paramId, value);

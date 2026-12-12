@@ -50,6 +50,7 @@ struct ModulationState {
         phase = 0.0;
         initialized = true;
     }
+
     void clear() {
         if (initialized) {
             Avx2Utils::FillBufferAVX2(bufferL.data(), bufferL.size(), 0.0f);

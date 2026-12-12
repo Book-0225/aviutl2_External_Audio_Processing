@@ -26,6 +26,7 @@ struct GenData {
     char uuid[40] = { 0 };
     int32_t last_type = -1;
 };
+
 FILTER_ITEM_DATA<GenData> gen_data2(L"GEN_DATA");
 
 static std::vector<void*> filter_items_generator2 = FilterItemHelper::ItemList()

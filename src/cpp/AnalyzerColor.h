@@ -42,18 +42,23 @@ namespace ac_derive {
 [[nodiscard]] inline constexpr COLORREF box_bg(COLORREF bg, COLORREF panel) {
     return ac_mix(bg, panel, 50);
 }
+
 [[nodiscard]] inline constexpr COLORREF row_hover(COLORREF control, COLORREF border) {
     return ac_mix(control, border, 40);
 }
+
 [[nodiscard]] inline constexpr COLORREF separator(COLORREF panel, COLORREF border) {
     return ac_mix(panel, border, 35);
 }
+
 [[nodiscard]] inline constexpr COLORREF text_disabled(COLORREF text_sub) {
     return ac_scale(text_sub, 50);
 }
+
 [[nodiscard]] inline constexpr COLORREF target_line(COLORREF pass) {
     return ac_scale(pass, 60);
 }
+
 [[nodiscard]] inline constexpr COLORREF target_label(COLORREF pass) {
     return ac_scale(pass, 80);
 }

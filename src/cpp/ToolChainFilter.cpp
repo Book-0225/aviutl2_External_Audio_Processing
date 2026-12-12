@@ -28,6 +28,7 @@ static std::vector<void*> filter_items_chain_filter = FilterItemHelper::ItemList
 
 struct ChainFilterBiquad {
     float x1 = 0.0f, x2 = 0.0f, y1 = 0.0f, y2 = 0.0f;
+
     inline void process(float& sample, float b0, float b1, float b2, float a1, float a2) {
         float in = sample;
         float out = b0 * in + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;

@@ -36,6 +36,7 @@ struct DelayBuffer {
     std::vector<float> bufferR;
     int32_t writePos = 0;
 };
+
 static std::unordered_map<std::string, DelayBuffer> g_delay_buffers;
 
 static inline void CircularBufferWrite(std::vector<float>& buf, int32_t& pos, const float* src, int32_t count) {
@@ -63,6 +64,7 @@ static inline void CircularBufferRead(const std::vector<float>& buf, int32_t& po
         count -= chunk;
     }
 }
+
 static std::mutex g_delay_buffers_mutex;
 
 struct MidiState {
@@ -70,6 +72,7 @@ struct MidiState {
     MidiParser parser;
     std::map<uint8_t, int64_t> last_active_note_owners;
 };
+
 static std::unordered_map<std::string, MidiState> g_midi_state;
 static std::mutex g_midi_state_mutex;
 static std::set<std::string> g_force_reload_instances;
@@ -101,16 +104,20 @@ FilterItemHelper::WithHide<FILTER_ITEM_TRACK> track_ts_num(HideBpmSynced, L"分�
 FilterItemHelper::WithHide<FILTER_ITEM_TRACK> track_ts_denom(HideBpmSynced, L"分母", 4.0, 1.0, 32.0);
 FILTER_ITEM_CHECK_SECTION checks_apply_l(L"Apply to L (Each section)", true, false);
 FILTER_ITEM_CHECK_SECTION checks_apply_r(L"Apply to R (Each section)", true, false);
+
 struct InstanceID {
     char uuid[40] = { 0 };
 };
+
 FILTER_ITEM_DATA<InstanceID> instance_data_param(L"INSTANCE_ID");
+
 static std::string GetInstanceUuid(EDIT_SECTION* edit, OBJECT_HANDLE object, LPCWSTR effect) {
     if (!edit || !object || !effect) return std::string();
     LPCSTR hex_id = edit->get_object_item_value(object, effect, instance_data_param.name);
     if (!hex_id || hex_id[0] == '\0') return std::string();
     return StringUtils::HexToString(hex_id);
 }
+
 static void RequestAudioRender(EDIT_SECTION* edit, OBJECT_HANDLE object, LPCWSTR reason) {
     if (!edit || !object || !g_edit_handle) return;
     OBJECT_LAYER_FRAME lf = edit->get_object_layer_frame(object);
@@ -121,6 +128,7 @@ static void RequestAudioRender(EDIT_SECTION* edit, OBJECT_HANDLE object, LPCWSTR
     if (!queued)
         DbgPrint(std::format(L"rendering_object_audio failed to queue for {}", reason), LOG_WARN);
 }
+
 FILTER_ITEM_BUTTON button_change_subplugin(L"サブプラグインを再選択", [](EDIT_SECTION* edit, OBJECT_HANDLE object, LPCWSTR effect, LPCWSTR) {
     if (!edit || !object || !effect) return;
     std::string uuid = GetInstanceUuid(edit, object, effect);
@@ -201,6 +209,7 @@ struct MapSlot {
     FILTER_ITEM_TRACK param;
     FILTER_ITEM_HIDE_RULE param_hide;
 };
+
 static MapSlot map_slots[MapSlotCount] = { 1, 2, 3, 4, 5, 6, 7, 8 };
 FilterItemHelper::WithHide<FILTER_ITEM_GROUP> param_group(HideNoPlugin, L"パラメータ紐づけ設定", false);
 FilterItemHelper::WithHide<FILTER_ITEM_GROUP> param_ex_group(HideNoPlugin, L"パラメータ紐づけ設定(追加)", false);
@@ -251,17 +260,23 @@ FILTER_ITEM_GROUP midi_group(L"MIDI Settings", false);
 FILTER_ITEM_FILE midi_path_param(L"MIDI File", L"", L"MIDI Files (*.mid;*.midi)\0*.mid;*.midi\0All Files (*.*)\0*.*\0\0");
 const FilterItemHelper::HideCond HideNoMidi(midi_path_param.name, FILTER_ITEM_HIDE_RULE::OPERATOR::NOT_EQUAL, 0);
 FilterItemHelper::WithHide<FILTER_ITEM_TRACK> track_recv_id(HideNoMidi, L"Recv ID", 0.0, 0.0, NotesManager::MAX_ID, 1.0, L"無効");
+
 struct InstanceLastRecvData {
     int32_t last_recv_id = -1;
 };
+
 FILTER_ITEM_DATA<InstanceLastRecvData> last_recv_data(L"LAST_RECV_DATA");
+
 struct InstanceLastPluginData {
     wchar_t last_plugin_path[512] = { 0 };
 };
+
 FILTER_ITEM_DATA<InstanceLastPluginData> last_plugin_data(L"LAST_PLUGIN_DATA");
+
 struct InstanceLastMidiData {
     wchar_t last_midi_path[512] = { 0 };
 };
+
 FILTER_ITEM_DATA<InstanceLastMidiData> last_midi_data(L"LAST_MIDI_DATA");
 
 static std::vector<void*> BuildHostItems(bool media, bool param_ex) {

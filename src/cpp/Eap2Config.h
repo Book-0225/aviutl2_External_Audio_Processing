@@ -138,6 +138,7 @@ struct ConfigInfo {
     std::wstring version_data;
     int32_t config_version = -1;
     Version acked_breaking_version;
+
     std::vector<ConfigEntry> getEntries() {
         return {
             ConfigEntry::Create(L"Version", eap2::plugin_version, &version, false),
@@ -156,6 +157,7 @@ struct GeneralConfig {
     bool notify_save_warn = false;
     bool disable_dropin = false;
     bool disable_breaking_change_notices = false;
+
     std::vector<ConfigEntry> getEntries() {
         return {
             ConfigEntry::Create(L"AutoRenameDisable", L"1", &auto_rename_disable, true),
@@ -198,6 +200,7 @@ struct ModuleConfig {
     bool utility_disable = false;
     bool midi_gen_disable = false;
     bool analyzer_disable = false;
+
     std::vector<ConfigEntry> getEntries() {
         return {
             ConfigEntry::Create(L"AllToolDisable", L"0", &all_tool_disable, false),
@@ -238,6 +241,7 @@ struct CompatConfig {
     bool use_new_generator = false;
     bool check_save_scene = true;
     bool disable_compatibility_issue_notify = false;
+
     std::vector<ConfigEntry> getEntries() {
         return {
             ConfigEntry::Create(L"UseNewReverb", L"0", &use_new_reverb, false),
@@ -252,6 +256,7 @@ struct VstConfig {
     std::wstring categoryName = L"VST";
     bool forceResize = false;
     bool host_param_ex = false;
+
     std::vector<ConfigEntry> getEntries() {
         return {
             ConfigEntry::Create(L"ForceResize", L"0", &forceResize, true),
@@ -279,6 +284,7 @@ struct AnalyzerConfig {
     int32_t font_L = 24;                                    // 大きい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ*1.5)
     int32_t font_S = 16;                                    // 小さい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ)
     std::wstring color_override[AnalyzerColorId::AC_COUNT]; // 配色を個別で上書きする
+
     std::vector<ConfigEntry> getEntries() {
         std::vector<ConfigEntry> v = {
             ConfigEntry::Create(L"TargetLUFS", L"-14.0", &target_lufs, true),
@@ -307,6 +313,7 @@ struct AnalyzerConfig {
 
 struct ExperimentalConfig {
     std::wstring categoryName = L"Experimental";
+
     std::vector<ConfigEntry> getEntries() {
         return {};
     }

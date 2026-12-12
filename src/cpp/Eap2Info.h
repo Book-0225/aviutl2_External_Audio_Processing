@@ -1,23 +1,29 @@
 #pragma once
 #include "Eap2Version.h"
 
-#include <windows.h>
 #include <cstdint>
 #include <format>
 #include <string>
+#include <windows.h>
 
 struct Version {
     uint16_t major = 0;
     uint16_t minor = 0;
     uint16_t patch = 0;
     uint16_t letter = 0;
+
     constexpr auto to_tuple() const {
         return std::tie(major, minor, patch, letter);
     }
+
     constexpr bool operator<(const Version& other) const { return to_tuple() < other.to_tuple(); }
+
     bool operator>(const Version& other) const { return other < *this; }
+
     bool operator<=(const Version& other) const { return !(*this > other); }
+
     bool operator>=(const Version& other) const { return !(*this < other); }
+
     bool operator==(const Version& other) const { return to_tuple() == other.to_tuple(); }
 
     constexpr uint64_t pack() const {
@@ -95,11 +101,17 @@ template <std::size_t N>
 struct fstr {
     wchar_t v[N]{};
     constexpr fstr() = default;
+
     constexpr fstr(const wchar_t (&s)[N]) { std::copy_n(s, N, v); }
+
     constexpr const wchar_t* c_str() const { return v; }
+
     constexpr std::wstring_view view() const { return { v, N - 1 }; }
+
     constexpr std::wstring str() const { return std::wstring(v, N - 1); }
+
     constexpr operator std::wstring_view() const { return view(); }
+
     constexpr operator std::wstring() const { return str(); }
 };
 

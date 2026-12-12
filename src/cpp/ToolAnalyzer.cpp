@@ -317,10 +317,12 @@ struct GraphView {
     [[nodiscard]] bool value_axis_is_default() const noexcept {
         return v_min == DEFAULT_MIN && v_max == DEFAULT_MAX;
     }
+
     void clamp_pan() noexcept {
         t_pan = std::clamp(t_pan, 0.0, 1.0 - 1.0 / t_zoom);
     }
 };
+
 GraphView g_view;
 
 enum IssueFilter : int32_t {
@@ -353,6 +355,7 @@ struct SbGeom {
     int32_t max_sc = 0;
     bool valid = false;
 };
+
 SbGeom s_sb;
 bool s_sb_drag = false;
 bool s_graph_drag = false;
@@ -365,6 +368,7 @@ struct IssueRowHit {
     int32_t f_start;
     IssueId id;
 };
+
 std::vector<IssueRowHit> s_issue_rows;
 int32_t s_hovered_issue = -1;
 
@@ -396,6 +400,7 @@ VolumeFixPanel g_vol_fix_panel;
 [[nodiscard]] int32_t graph_w() noexcept {
     return s_graph.right - s_graph.left;
 }
+
 [[nodiscard]] int32_t graph_h() noexcept {
     return s_graph.bottom - s_graph.top;
 }
@@ -1067,10 +1072,12 @@ void apply_volume_fix_and_remeasure() {
         return;
 
     bool ok = false;
+
     struct Ctx {
         const VolumeFixProposal* prop;
         bool* ok;
     } ctx{ &prop, &ok };
+
     g_edit_handle->call_edit_section_param(&ctx, [](void* p, EDIT_SECTION* edit) {
         auto* c = static_cast<Ctx*>(p);
         *c->ok = apply_volume_fix(edit, *c->prop);
@@ -1193,10 +1200,12 @@ class ScopedPen {
   public:
     ScopedPen(HDC dc, int32_t style, int32_t width, COLORREF color)
         : dc_(dc), pen_(CreatePen(style, width, color)), old_(static_cast<HPEN>(SelectObject(dc, pen_))) {}
+
     ~ScopedPen() {
         SelectObject(dc_, old_);
         DeleteObject(pen_);
     }
+
     ScopedPen(const ScopedPen&) = delete;
     ScopedPen& operator=(const ScopedPen&) = delete;
 
@@ -1369,10 +1378,12 @@ void draw_graph(HDC dc, const RECT& area, const std::vector<double>& st, const s
 
     SelectObject(dc, g_fS);
     int32_t lx = gx + 4;
+
     struct Legend {
         const wchar_t* label;
         COLORREF col;
     };
+
     for (const Legend& lg : { Legend{ L"Short-term", C_SHORT_TERM }, Legend{ L"Momentary", C_MOMENTARY } }) {
         draw_line(dc, lx, gy + 8, lx + 14, gy + 8, lg.col, 2);
         dtw(dc, lg.label, { lx + 16, gy, lx + 110, gy + 16 }, lg.col);
@@ -1418,6 +1429,7 @@ struct BackBuffer {
         *this = {};
     }
 };
+
 BackBuffer g_backbuf;
 
 void reset_hit_regions() {

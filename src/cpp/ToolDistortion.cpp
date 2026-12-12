@@ -51,6 +51,7 @@ struct DistortionState {
         sample_counter = 0;
         initialized = true;
     }
+
     void clear() {
         if (initialized) init();
     }

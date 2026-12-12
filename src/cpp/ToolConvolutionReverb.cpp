@@ -141,6 +141,7 @@ static std::mutex g_conv_state_mutex;
 static std::map<int64_t, ConvReverbState> g_conv_states;
 
 static void SanitizeSamples(std::vector<float>& v);
+
 static void PrepareChannel(std::vector<float>& v, int32_t src_sample_rate, double project_sr) {
     if (src_sample_rate > 0 && project_sr > 0 && src_sample_rate != static_cast<int32_t>(project_sr))
         v = WavLoader::ResampleLinear(v, src_sample_rate, static_cast<int32_t>(project_sr));

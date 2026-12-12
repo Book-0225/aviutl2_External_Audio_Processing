@@ -168,12 +168,15 @@ ClapHost::Impl::Impl(HINSTANCE hInst) : hInstance(hInst), isReady(false) {
 static constexpr uint32_t dummy_events_size(const clap_input_events_t*) {
     return 0;
 }
+
 static const clap_event_header_t* dummy_events_get(const clap_input_events_t*, uint32_t) {
     return nullptr;
 }
+
 static constexpr bool dummy_events_push(const clap_output_events_t*, const clap_event_header_t*) {
     return false;
 }
+
 static constexpr clap_input_events_t g_dummy_in = { nullptr, dummy_events_size, dummy_events_get };
 static constexpr clap_output_events_t g_dummy_out = { nullptr, dummy_events_push };
 
@@ -361,9 +364,11 @@ bool ClapHost::Impl::GuiResize(uint32_t width, uint32_t height) const {
 
 std::string ClapHost::Impl::GetState() const {
     if (!plugin || !extState) return "";
+
     struct Ctx {
         std::vector<BYTE> data;
     };
+
     Ctx ctx;
     clap_ostream stream = { &ctx, [](const clap_ostream* s, const void* buf, uint64_t size) -> int64_t {
                                auto c = reinterpret_cast<Ctx*>(s->ctx);
@@ -379,10 +384,12 @@ bool ClapHost::Impl::SetState(const std::string& state_b64) const {
     if (!plugin || !extState) return false;
     std::vector<BYTE> data;
     if (!StringUtils::DecodeStatePayload(state_b64, "CLAP:", "CLAPZ:", data)) return false;
+
     struct Ctx {
         const std::vector<BYTE>* d;
         size_t pos = 0;
     };
+
     Ctx ctx{ &data };
     clap_istream stream = { &ctx, [](const clap_istream* s, void* buf, uint64_t size) -> int64_t {
                                Ctx* c = reinterpret_cast<Ctx*>(s->ctx);
@@ -478,43 +485,57 @@ ClapHost::Impl::~Impl() {
 
 ClapHost::ClapHost(HINSTANCE hInstance)
     : m_impl(std::make_unique<Impl>(hInstance)) {}
+
 ClapHost::~ClapHost() = default;
+
 std::vector<IAudioPluginHost::SubPluginInfo> ClapHost::EnumerateSubPlugins(const std::filesystem::path& path) {
     return {};
 }
+
 bool ClapHost::LoadPlugin(const std::filesystem::path& path, double sampleRate, int32_t blockSize, const std::string& subPluginId) {
     return m_impl->LoadPlugin(path, sampleRate, blockSize);
 }
+
 std::string ClapHost::GetLoadedSubPluginId() const {
     return "";
 }
+
 void ClapHost::SetSampleRate(double sampleRate) {
     m_impl->SetSampleRate(sampleRate);
 }
+
 double ClapHost::GetSampleRate() const {
     return m_impl->currentSampleRate;
 }
+
 void ClapHost::ProcessAudio(const float* inL, const float* inR, float* outL, float* outR, int32_t numSamples, int32_t numChannels, int64_t currentSampleIndex, double bpm, int32_t tsNum, int32_t tsDenom, const std::vector<MidiEvent>& midiEvents) {
     m_impl->ProcessAudio(inL, inR, outL, outR, numSamples, numChannels, midiEvents);
 }
+
 void ClapHost::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSigNum, int32_t timeSigDenom) {
     m_impl->Reset(currentSampleIndex, bpm, timeSigNum, timeSigDenom);
 }
+
 void ClapHost::ShowGui() {
     m_impl->ShowGui();
 }
+
 void ClapHost::HideGui() {
     m_impl->HideGui();
 }
+
 std::string ClapHost::GetState() {
     return m_impl->GetState();
 }
+
 bool ClapHost::SetState(const std::string& state_b64) {
     return m_impl->SetState(state_b64);
 }
+
 void ClapHost::Cleanup() {
     m_impl->Cleanup();
 }
+
 bool ClapHost::IsGuiVisible() const {
     return m_impl->m_isGuiVisible;
 }

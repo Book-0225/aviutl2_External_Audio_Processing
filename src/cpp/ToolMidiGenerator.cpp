@@ -91,7 +91,9 @@ class ISynthRenderer {
     virtual void ControlChange(int32_t channel, int32_t cc, int32_t val) = 0;
     virtual void ProgramChange(int32_t channel, int32_t program) = 0;
     virtual void AllNotesOff() = 0;
+
     virtual void SoundsOff() { AllNotesOff(); }
+
     virtual void Reset() = 0;
     virtual void Render(float* bufL, float* bufR, int32_t total_samples,
                         double start_time_sec, double Fs) = 0;
@@ -113,6 +115,7 @@ class InternalSynthRenderer : public ISynthRenderer {
     std::array<ChannelState, 16> channels_{};
     SynthParams params_{};
     double Fs_ = 44100.0;
+
     void SetSynthParams(const SynthParams& p) { params_ = p; }
 
     bool Init(const RendererInitParams& p) override {
@@ -463,6 +466,7 @@ class MidiPlayer {
     double manual_tick_time = -1.0;
 
     MidiPlayer() = default;
+
     bool Load(const std::filesystem::path& path) {
         if (currentMidiPath == path && !parser.GetEvents().empty()) return true;
         if (!parser.Load(path)) return false;
@@ -499,10 +503,12 @@ class MidiPlayer {
         struct NoteKey {
             int32_t ch, note;
         };
+
         struct NoteInfo {
             int32_t velocity;
             int64_t onTick;
         };
+
         auto cmp = [](NoteKey a, NoteKey b) {
             return a.ch < b.ch || (a.ch == b.ch && a.note < b.note);
         };

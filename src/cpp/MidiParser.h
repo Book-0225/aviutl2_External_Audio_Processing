@@ -35,9 +35,13 @@ class MidiParser {
 
     bool Load(const std::filesystem::path& path);
     void Clear();
+
     const std::vector<RawMidiEvent>& GetEvents() const { return m_events; }
+
     const std::vector<TempoEvent>& GetTempoEvents() const { return m_tempoEvents; }
+
     uint16_t GetTPQN() const { return m_tpqn; }
+
     int64_t GetTickAtTime(double time) const;
     double GetTimeAtTick(double tick) const;
     double GetBpmAtTime(double time) const;

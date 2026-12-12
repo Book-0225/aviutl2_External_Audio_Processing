@@ -59,6 +59,7 @@ class IAudioPluginHost {
         char unit[32];
         uint32_t step;
     };
+
     virtual int32_t GetParameterCount() = 0;
     virtual bool GetParameterInfo(int32_t index, ParameterInfo& info) = 0;
     virtual uint32_t GetParameterID(int32_t index) = 0;

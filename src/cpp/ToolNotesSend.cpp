@@ -154,6 +154,7 @@ struct NotesSendData {
     int32_t last_note = -1;
     int32_t last_id = -1;
 };
+
 FILTER_ITEM_DATA<NotesSendData> notes_send_data(L"NOTES_SEND_DATA");
 
 static std::vector<void*> filter_items_notes_send = FilterItemHelper::ItemList()

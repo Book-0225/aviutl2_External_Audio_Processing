@@ -65,6 +65,7 @@ struct PhaserState {
         phase = 0.0;
         initialized = true;
     }
+
     void clear() {
         if (initialized) {
             for (int32_t i = 0; i < STAGES; ++i) {

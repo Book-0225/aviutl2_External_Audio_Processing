@@ -28,6 +28,7 @@ static uint32_t ReadVarInt(std::ifstream& f) {
 }
 
 MidiParser::MidiParser() {}
+
 MidiParser::~MidiParser() {}
 
 void MidiParser::Clear() {

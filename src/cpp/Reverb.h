@@ -1,5 +1,6 @@
 #pragma once
 #include <numbers>
+
 class OnePoleLPF {
   public:
     float store = 0.0f;

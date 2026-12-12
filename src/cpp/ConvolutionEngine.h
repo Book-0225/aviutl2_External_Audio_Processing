@@ -35,9 +35,13 @@ class IrSpectrum {
     }
 
     bool IsBuilt() const { return built_; }
+
     int32_t BlockSize() const { return block_size_; }
+
     int32_t FftSize() const { return fft_size_; }
+
     int32_t NumPartitions() const { return num_partitions_; }
+
     const std::vector<std::complex<float>>& Partition(int32_t k) const { return h_freq_[k]; }
 
   private:
@@ -68,6 +72,7 @@ class PartitionedConvolver {
     }
 
     bool IsReady() const { return ready_; }
+
     int32_t BlockSize() const { return block_size_; }
 
     void Process(const float* in, float* out) {
@@ -199,12 +204,19 @@ class TrueStereoSpectrum {
     }
 
     bool IsBuilt() const { return built_; }
+
     int32_t BlockSize() const { return h_ll_.BlockSize(); }
+
     int32_t FftSize() const { return h_ll_.FftSize(); }
+
     int32_t NumPartitions() const { return h_ll_.NumPartitions(); }
+
     const IrSpectrum& LL() const { return h_ll_; }
+
     const IrSpectrum& LR() const { return h_lr_; }
+
     const IrSpectrum& RL() const { return h_rl_; }
+
     const IrSpectrum& RR() const { return h_rr_; }
 
   private:
@@ -238,6 +250,7 @@ class TrueStereoConvolver {
     }
 
     bool IsReady() const { return ready_; }
+
     int32_t BlockSize() const { return block_size_; }
 
     void Process(const float* in_l, const float* in_r, float* out_l, float* out_r) {

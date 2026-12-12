@@ -18,15 +18,19 @@ constexpr auto TOOL_NAME = L"MIDI Visualizer";
 
 struct PseudoRandom {
     uint32_t state;
+
     PseudoRandom(uint32_t seed)
         : state(seed) {}
+
     uint32_t Next() {
         state = state * 1664525u + 1013904223u;
         return state;
     }
+
     float NextFloat() {
         return (Next() & 0xFFFFFF) / 16777215.0f;
     }
+
     float NextFloatRange(float min, float max) {
         return min + NextFloat() * (max - min);
     }
@@ -45,14 +49,17 @@ struct VisualizerData {
     std::vector<ProcessedNote> notes;
     std::filesystem::path lastFilePath;
     bool isLoaded = false;
+
     void RebuildNotes() {
         notes.clear();
         const auto& events = parser.GetEvents();
+
         struct ActiveInfo {
             uint32_t startTick;
             uint8_t velocity;
             bool active;
         };
+
         auto activeNotes = std::make_unique<ActiveInfo[]>(16 * 128);
         std::memset(activeNotes.get(), 0, sizeof(ActiveInfo) * 16 * 128);
         for (const auto& ev : events) {
@@ -75,6 +82,7 @@ struct VisualizerData {
             }
         }
     }
+
     std::vector<PIXEL_RGBA> imgBuf;
 };
 
@@ -369,13 +377,17 @@ FILTER_ITEM_TRACK track_ripple_size(L"波紋サイズ", 0.0, 0.0, 1000.0, 1.0, L
 FILTER_ITEM_TRACK track_ripple_time(L"波紋時間", 1.0, 0.0, 10.0, 0.01, L"無効", 1.0);
 FILTER_ITEM_TRACK track_particle_amt(L"パーティクル量", 10.0, 0.0, 5000.0, 1.0, L"無効", 1.0);
 FILTER_ITEM_TRACK track_particle_time(L"パーティクル時間", 0.5, 0.0, 50.0, 0.01, L"無効", 1.0);
+
 struct MidiData {
     char uuid[40] = { 0 };
 };
+
 FILTER_ITEM_DATA<MidiData> midi_visualizer_data_param(L"MIDI_DATA");
+
 struct LastMidiData {
     wchar_t last_midi_path[512] = { 0 };
 };
+
 FILTER_ITEM_DATA<LastMidiData> last_midi_path(L"LAST_MIDI_PATH");
 
 static std::vector<void*> filter_items_midi_visualizer = FilterItemHelper::ItemList()
@@ -782,11 +794,13 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
     int64_t lookBackTicks = static_cast<int64_t>(maxLookBackSec * ticksPerSec);
     int64_t searchStartTick = currentTick - lookBackTicks;
     if (searchStartTick < 0) searchStartTick = 0;
+
     struct EffectEvent {
         int32_t pitch;
         double timeSec;
         PIXEL_RGBA color;
     };
+
     std::vector<EffectEvent> effectEvents;
     for (const auto& note : data.notes) {
         if (filterCh != 0 && note.channel != (filterCh - 1)) continue;
@@ -810,12 +824,14 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
             }
         }
     }
+
     struct ParticleEvent {
         int32_t pitch;
         double timeSec;
         PIXEL_RGBA color;
         uint32_t seed;
     };
+
     std::vector<ParticleEvent> particleEvents;
     if (enableParticle && reactionMode > 0) {
         for (const auto& note : data.notes) {

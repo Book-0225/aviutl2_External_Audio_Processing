@@ -43,6 +43,7 @@ static FILTER_ITEM_SELECT::ITEM gen_type_list[] = {
 
 struct FastRNG {
     uint32_t state = 123456789;
+
     inline uint32_t next() {
         uint32_t x = state;
         x ^= x << 13;
@@ -50,6 +51,7 @@ struct FastRNG {
         x ^= x << 5;
         return state = x;
     }
+
     inline float nextFloat() {
         return (next() * (2.0f / 4294967296.0f)) - 1.0f;
     }
@@ -60,11 +62,14 @@ struct StereoSample {
     double r;
 
     StereoSample operator*(float a) const { return { l * a, r * a }; }
+
     StereoSample operator+(const StereoSample& b) const { return { l + b.l, r + b.r }; }
+
     void operator+=(const StereoSample& b) {
         l += b.l;
         r += b.r;
     }
+
     StereoSample operator/(float c) const { return { l / c, r / c }; }
 };
 
@@ -135,14 +140,17 @@ struct DelayLine {
     std::array<float, MAX_DELAY> buffer{};
     size_t write_ptr = 0;
     size_t length = 0;
+
     void set_length(size_t len) {
         length = std::min(len, MAX_DELAY);
         if (length < 2) length = 2;
     }
+
     void clear() {
         std::ranges::fill(buffer, 0.0f);
         write_ptr = 0;
     }
+
     float process_karplus(float damping) {
         if (length == 0) return 0;
         size_t r = (write_ptr + 1) % length;
@@ -152,6 +160,7 @@ struct DelayLine {
         if (write_ptr >= length) write_ptr = 0;
         return buffer[r];
     }
+
     void fill_noise(FastRNG& rng) {
         for (size_t i = 0; i < length; ++i) buffer[i] = rng.nextFloat();
     }
