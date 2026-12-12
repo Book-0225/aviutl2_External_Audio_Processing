@@ -25,3 +25,4 @@ CMakeUserPresets.json
 !.devcontainer/Dockerfile
 !.devcontainer/init-devcontainer.sh
 !.devcontainer/mingw64.cmake
+.cache
