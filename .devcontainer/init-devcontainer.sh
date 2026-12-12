@@ -21,6 +21,11 @@ if [[ ! -f "$TOOLCHAIN" ]]; then
     exit 1
 fi
 
+if [ -d "$BUILD_DIR" ]; then
+    rm -rf "$BUILD_DIR"
+fi
+
+
 cmake --preset mingw-release
 
 echo ""
