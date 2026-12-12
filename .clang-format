@@ -24,3 +24,4 @@ AllowShortLoopsOnASingleLine: true
 AllowShortBlocksOnASingleLine: Empty
 Cpp11BracedListStyle: false
 SeparateDefinitionBlocks: Always
+InsertNewlineAtEOF: true
