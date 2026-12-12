@@ -130,8 +130,7 @@ inline constexpr bool DbgMessage(const std::wstring& lpText, std::optional<LOG_T
             break;
     }
     DbgPrint(lpText, type);
-    bool res = MessageBoxW(nullptr, lpText.c_str(), lpCaption.c_str(), uType);
-    return res;
+    return MessageBoxW(nullptr, lpText.c_str(), lpCaption.c_str(), uType) != 0;
 }
 
 inline LPCWSTR TrText(LPCWSTR text) {
