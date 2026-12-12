@@ -26,3 +26,4 @@ CMakeUserPresets.json
 !.devcontainer/init-devcontainer.sh
 !.devcontainer/mingw64.cmake
 .cache
+aviutl2_sdk.zip*

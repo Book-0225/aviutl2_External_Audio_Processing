@@ -177,7 +177,7 @@ add_custom_command(
 add_custom_target(fetch_sdk DEPENDS "${EAP2_SDK_STAMP}")
 
 add_custom_target(fetch_sdk_force
-    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
+    COMMAND ${CMAKE_COMMAND} -DEAP2_SDK_FORCE_DOWNLOAD=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
     COMMAND ${EAP2_CP932_CONVERTER} "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
     COMMAND ${CMAKE_COMMAND} -E touch "${EAP2_SDK_STAMP}"
     DEPENDS ${EAP2_CP932_DEPENDS}
