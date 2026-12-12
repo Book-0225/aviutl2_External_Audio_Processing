@@ -1,7 +1,9 @@
 #include "PluginManager.h"
 
+#include "Eap2Common.h"
 #include "StringUtils.h"
 
+#include <charconv>
 #include <cstring>
 
 PluginManager& PluginManager::GetInstance() {

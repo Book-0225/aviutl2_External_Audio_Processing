@@ -2,10 +2,12 @@
 
 // clang-format off
 #include <windows.h>
+#include <cstddef>
 #include <cstdint>
 // clang-format on
 #include "filter2.h"
 
+#include <concepts>
 #include <format>
 #include <string>
 #include <string_view>
@@ -21,7 +23,7 @@ struct HideCond {
     int32_t value;
 };
 
-inline FILTER_ITEM_HIDE_RULE MakeHideRule(LPCWSTR target, const HideCond& c) {
+[[nodiscard]] constexpr FILTER_ITEM_HIDE_RULE MakeHideRule(LPCWSTR target, const HideCond& c) {
     return FILTER_ITEM_HIDE_RULE(target, c.name, c.op, c.value);
 }
 
@@ -30,6 +32,7 @@ struct WithHide : T {
     FILTER_ITEM_HIDE_RULE hide;
 
     template <class... Args>
+        requires std::constructible_from<T, Args...>
     explicit WithHide(const HideCond& cond, Args&&... args)
         : T(std::forward<Args>(args)...),
           hide(MakeHideRule(this->name, cond)) {}
@@ -41,12 +44,15 @@ class ItemList {
     ItemList& Add(Ts&&... items) {
         static_assert(((std::is_lvalue_reference_v<Ts> || std::is_pointer_v<std::remove_reference_t<Ts>>) && ...), "ItemList::Add: pass an lvalue item or a pointer to one (temporaries are not allowed)");
 
+        items_.reserve(items_.size() + sizeof...(Ts) * 2);
         (AddOne(items), ...);
         return *this;
     }
 
-    std::vector<void*> Build() const {
-        std::vector<void*> r = items_;
+    [[nodiscard]] std::vector<void*> Build() const {
+        std::vector<void*> r;
+        r.reserve(items_.size() + 1);
+        r.assign(items_.begin(), items_.end());
         r.push_back(nullptr);
         return r;
     }
@@ -73,8 +79,10 @@ class ItemList {
 struct NumberedName {
     std::wstring s;
 
-    explicit NumberedName(std::wstring_view fmt, int32_t n)
-        : s(std::vformat(fmt, std::make_wformat_args(n))) {}
+    explicit NumberedName(std::wformat_string<int32_t> fmt, int32_t n)
+        : s(std::vformat(fmt.get(), std::make_wformat_args(n))) {}
+
+    [[nodiscard]] const wchar_t* c_str() const noexcept { return s.c_str(); }
 };
 
 } // namespace FilterItemHelper

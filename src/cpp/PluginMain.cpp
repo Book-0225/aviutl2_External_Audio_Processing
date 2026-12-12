@@ -299,7 +299,7 @@ EXTERN_C __declspec(dllexport) bool InitializePlugin(DWORD version) {
     // RequiredVersion()実装前のバージョン用
     if (version < 2003300) {
         std::wstring message = std::format(L"AviUtl2のバージョンが古すぎます。\n最低バージョン: {:d}", eap2::minimum_version);
-        MessageBoxW(NULL, message.c_str(), L"EAP2 Error", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, message.c_str(), L"EAP2 Error", MB_OK | MB_ICONERROR);
         return false;
     }
     if (version < eap2::minimum_version)

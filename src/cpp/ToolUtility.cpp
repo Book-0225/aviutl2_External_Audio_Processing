@@ -7,6 +7,13 @@
 
 constexpr auto TOOL_NAME = L"Utility";
 
+enum class MonoMode : int32_t {
+    Off = 0,
+    Mix,
+    LeftToStereo,
+    RightToStereo,
+};
+
 FILTER_ITEM_TRACK tool_gain(L"Gain", 100.0, 0.0, 1000.0, 0.1, nullptr, 1.0);
 FILTER_ITEM_TRACK tool_pan(L"Pan(L-R)", 0.0, -100.0, 100.0, 0.1, nullptr, 1.0);
 FILTER_ITEM_CHECK_SECTION tool_swap_s(L"Swap(L/R) (Each section)", false, false);
@@ -14,10 +21,10 @@ FILTER_ITEM_CHECK_SECTION tool_inv_l_s(L"Invert L (Each section)", false, false)
 FILTER_ITEM_CHECK_SECTION tool_inv_r_s(L"Invert R (Each section)", false, false);
 
 FILTER_ITEM_SELECT::ITEM mono_mode_list[] = {
-    { L"Stereo (Off)", 0 },
-    { L"Mix (L+R)", 1 },
-    { L"Left to Stereo", 2 },
-    { L"Right to Stereo", 3 },
+    { L"Stereo (Off)", std::to_underlying(MonoMode::Off) },
+    { L"Mix (L+R)", std::to_underlying(MonoMode::Mix) },
+    { L"Left to Stereo", std::to_underlying(MonoMode::LeftToStereo) },
+    { L"Right to Stereo", std::to_underlying(MonoMode::RightToStereo) },
     { nullptr, 0 }
 };
 

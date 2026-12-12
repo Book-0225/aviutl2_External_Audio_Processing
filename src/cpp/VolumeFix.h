@@ -1,6 +1,5 @@
 #pragma once
-#include "Eap2Common.h"
-#include "Eap2Config.h"
+#include "Eap2Common.h" // IWYU pragma: keep
 
 struct VolumeFixProposal {
     bool valid = false;
