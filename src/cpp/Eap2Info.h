@@ -12,21 +12,9 @@ struct Version {
     uint16_t patch = 0;
     uint16_t letter = 0;
 
-    constexpr auto to_tuple() const {
-        return std::tie(major, minor, patch, letter);
-    }
+    [[nodiscard]] constexpr auto operator<=>(const Version&) const = default;
 
-    constexpr bool operator<(const Version& other) const { return to_tuple() < other.to_tuple(); }
-
-    bool operator>(const Version& other) const { return other < *this; }
-
-    bool operator<=(const Version& other) const { return !(*this > other); }
-
-    bool operator>=(const Version& other) const { return !(*this < other); }
-
-    bool operator==(const Version& other) const { return to_tuple() == other.to_tuple(); }
-
-    constexpr uint64_t pack() const {
+    [[nodiscard]] constexpr uint64_t pack() const noexcept {
         return (static_cast<uint64_t>(major) << 48) |
                (static_cast<uint64_t>(minor) << 32) |
                (static_cast<uint64_t>(patch) << 16) |
