@@ -13,7 +13,7 @@
 #include <windows.h>
 
 void ClapLog(LOG_TYPE log_type) {
-    std::wstring message = L"VST ";
+    std::wstring message = L"CLAP ";
     switch (log_type) {
         case LOG_NONE:
         case LOG_VERBOSE:
