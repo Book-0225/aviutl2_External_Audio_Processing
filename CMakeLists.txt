@@ -42,17 +42,15 @@ endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/scripts/get_version.cmake")
 message(STATUS "EAP2 version: ${EAP2_VERSION}")
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2.pkl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2.pkl")
 
+set(_eap2_at "@")
 set(_eap2_header "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/Eap2Version.h")
 if(EXISTS "${_eap2_header}")
     file(READ "${_eap2_header}" _eap2_header_text ENCODING UTF-8)
-    string(REGEX REPLACE
-        "(inline[ \t]+constexpr[ \t]+wchar_t[ \t]+PLUGIN_VERSION\\[\\][ \t]*=[ \t]*L\"v)[0-9a-zA-Z.-]+"
-        "\\1${EAP2_VERSION}"
-        _eap2_header_text "${_eap2_header_text}")
-    file(WRITE "${_eap2_header}" "${_eap2_header_text}")
+    string(REGEX REPLACE "(inline[ \t]+constexpr[ \t]+wchar_t[ \t]+PLUGIN_VERSION\\[\\][ \t]*=[ \t]*L\"v)[0-9a-zA-Z.-]+" "\\1${EAP2_VERSION}" _eap2_header_text "${_eap2_header_text}")
+    string(REPLACE "@" "@_eap2_at@" _eap2_header_text "${_eap2_header_text}")
+    file(CONFIGURE OUTPUT "${_eap2_header}" CONTENT "${_eap2_header_text}" @ONLY NEWLINE_STYLE LF)
 else()
     message(WARNING "${_eap2_header} が見つかりませんでした。バージョン同期をスキップします。")
 endif()
@@ -62,16 +60,15 @@ unset(_eap2_header)
 set(_eap2_pkg_txt "${CMAKE_CURRENT_SOURCE_DIR}/package.txt")
 if(EXISTS "${_eap2_pkg_txt}")
     file(READ "${_eap2_pkg_txt}" _eap2_pkg_text ENCODING UTF-8)
-    string(REGEX REPLACE
-        "(\\[External Audio Processing 2 v)[0-9a-zA-Z.-]+([^]]*\\])"
-        "\\1${EAP2_VERSION}\\2"
-        _eap2_pkg_text "${_eap2_pkg_text}")
-    file(WRITE "${_eap2_pkg_txt}" "${_eap2_pkg_text}")
+    string(REGEX REPLACE "(\\[External Audio Processing 2 v)[0-9a-zA-Z.-]+([^]]*\\])" "\\1${EAP2_VERSION}\\2" _eap2_pkg_text "${_eap2_pkg_text}")
+    string(REPLACE "@" "@_eap2_at@" _eap2_pkg_text "${_eap2_pkg_text}")
+    file(CONFIGURE OUTPUT "${_eap2_pkg_txt}" CONTENT "${_eap2_pkg_text}" @ONLY NEWLINE_STYLE LF)
 else()
     message(STATUS "${_eap2_pkg_txt} が見つかりませんでした。スキップします。")
 endif()
 unset(_eap2_pkg_text)
 unset(_eap2_pkg_txt)
+unset(_eap2_at)
 
 set(SOURCES
     src/cpp/AudioPluginFactory.cpp
