@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <functional>
 #include <ranges>
@@ -12,7 +13,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <charconv>
 
 namespace eap2 {
 inline constexpr auto config_version = L"1";
