@@ -1,12 +1,14 @@
 #pragma once
 #include "Eap2Common.h"
+#include "FastRng.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 
-static const int32_t BLOCK_SIZE = 64;
+inline constexpr int32_t BLOCK_SIZE = 64;
 
 enum GenType {
     GEN_SINE = 0,
@@ -24,7 +26,7 @@ enum GenType {
     GEN_SUPERSAW
 };
 
-static FILTER_ITEM_SELECT::ITEM gen_type_list[] = {
+inline FILTER_ITEM_SELECT::ITEM gen_type_list[] = {
     { L"[Basic] Sine", GEN_SINE },
     { L"[Basic] Square", GEN_SQUARE },
     { L"[Basic] Triangle", GEN_TRIANGLE },
@@ -41,39 +43,23 @@ static FILTER_ITEM_SELECT::ITEM gen_type_list[] = {
     { nullptr }
 };
 
-struct FastRNG {
-    uint32_t state = 123456789;
-
-    inline uint32_t next() {
-        uint32_t x = state;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        return state = x;
-    }
-
-    inline float nextFloat() {
-        return (next() * (2.0f / 4294967296.0f)) - 1.0f;
-    }
-};
-
 struct StereoSample {
     double l;
     double r;
 
-    StereoSample operator*(float a) const { return { l * a, r * a }; }
+    constexpr StereoSample operator*(float a) const { return { l * a, r * a }; }
 
-    StereoSample operator+(const StereoSample& b) const { return { l + b.l, r + b.r }; }
+    constexpr StereoSample operator+(const StereoSample& b) const { return { l + b.l, r + b.r }; }
 
-    void operator+=(const StereoSample& b) {
+    constexpr void operator+=(const StereoSample& b) {
         l += b.l;
         r += b.r;
     }
 
-    StereoSample operator/(float c) const { return { l / c, r / c }; }
+    constexpr StereoSample operator/(float c) const { return { l / c, r / c }; }
 };
 
-inline double poly_blep(double t, double dt) {
+constexpr double poly_blep(double t, double dt) {
     if (t < dt) {
         t /= dt;
         return t + t - t * t - 1.0;
@@ -90,6 +76,8 @@ struct SvfFilter {
     void reset() {
         ic1eq = 0;
         ic2eq = 0;
+        l_ic1 = l_ic2 = 0;
+        r_ic1 = r_ic2 = 0;
     }
 
     StereoSample process(StereoSample in, float cutoff, float q) {
@@ -113,14 +101,22 @@ struct SvfFilter {
     float l_ic1 = 0, l_ic2 = 0;
     float r_ic1 = 0, r_ic2 = 0;
 
+    float coef_cutoff = -1.0f, coef_q = -1.0f;
+    double coef_a1 = 0, coef_a2 = 0, coef_a3 = 0;
+
     StereoSample processStereo(StereoSample in, float cutoff, float q) {
         if (cutoff > 0.49f) cutoff = 0.49f;
         if (cutoff < 0.0001f) cutoff = 0.0001f;
-        double g = std::tan(std::numbers::pi * cutoff);
-        double k = 1.0f / q;
-        double a1 = 1.0f / (1.0f + g * (g + k));
-        double a2 = g * a1;
-        double a3 = g * a2;
+        if (cutoff != coef_cutoff || q != coef_q) {
+            const double g = std::tan(std::numbers::pi * cutoff);
+            const double k = 1.0f / q;
+            coef_a1 = 1.0f / (1.0f + g * (g + k));
+            coef_a2 = g * coef_a1;
+            coef_a3 = g * coef_a2;
+            coef_cutoff = cutoff;
+            coef_q = q;
+        }
+        const double a1 = coef_a1, a2 = coef_a2, a3 = coef_a3;
         double l_v3 = in.l - l_ic2;
         double l_v1 = a1 * l_ic1 + a2 * l_v3;
         double l_v2 = l_ic2 + a2 * l_ic1 + a3 * l_v3;
@@ -185,6 +181,11 @@ struct VoiceState {
     float modWheel = 0.0f;
     FastRNG rng;
     SvfFilter filter;
+    float cache_filter_cutoff = -1.0f;
+    double cache_sample_rate = 0.0;
+    float cache_norm_cutoff = 0.0f;
+    float cache_pan = -1.0f;
+    double cache_pan_l = 0.0, cache_pan_r = 0.0;
 
     void init() {
         phase = 0.0;
@@ -219,7 +220,7 @@ struct SynthParams {
     float detune;
 };
 
-inline float CalculateEnvelope(double time, double duration, double attack, double decay, float sustain_level, double release) {
+constexpr float CalculateEnvelope(double time, double duration, double attack, double decay, float sustain_level, double release) {
     if (time > duration) {
         double release_time = time - duration;
         if (release_time >= release) return 0.0f;
@@ -345,7 +346,7 @@ inline StereoSample GenerateSampleStereo(VoiceState& state, const SynthParams& p
         case GEN_8BIT: {
             float duty = 0.125f + p.timbre * 0.375f;
             float v = (static_cast<float>(t) < duty) ? 1.0f : -1.0f;
-            v = std::round(v * 7.5f) / 7.5f;
+            v = std::round(v * 7.0f) / 7.0f;
             sample = { v, v };
             break;
         }
@@ -382,18 +383,26 @@ inline StereoSample GenerateSampleStereo(VoiceState& state, const SynthParams& p
     }
     state.phase += state.phase_inc;
     state.phase -= std::floor(state.phase);
-    float cutoff_hz = 20.0f * std::pow(1000.0f, p.filter_cutoff);
-    float norm_cutoff = static_cast<float>(cutoff_hz / sampleRate);
+    if (p.filter_cutoff != state.cache_filter_cutoff || sampleRate != state.cache_sample_rate) {
+        const float cutoff_hz = 20.0f * std::pow(1000.0f, p.filter_cutoff);
+        state.cache_norm_cutoff = static_cast<float>(cutoff_hz / sampleRate);
+        state.cache_filter_cutoff = p.filter_cutoff;
+        state.cache_sample_rate = sampleRate;
+    }
+    const float norm_cutoff = state.cache_norm_cutoff;
     float resonance = 0.5f + p.filter_res * 15.0f;
     sample = state.filter.processStereo(sample, norm_cutoff, resonance);
     if (p.type != GEN_KICK) {
         float env = CalculateEnvelope(time, duration, p.attack, p.decay, p.sustain, p.release);
         sample = sample * env;
     }
-    double angle = state.pan * (std::numbers::pi / 2.0f);
-    double pan_l = std::cos(angle);
-    double pan_r = std::sin(angle);
-    sample.l *= pan_l * state.volume;
-    sample.r *= pan_r * state.volume;
+    if (state.pan != state.cache_pan) {
+        const double angle = state.pan * (std::numbers::pi / 2.0f);
+        state.cache_pan_l = std::cos(angle);
+        state.cache_pan_r = std::sin(angle);
+        state.cache_pan = state.pan;
+    }
+    sample.l *= state.cache_pan_l * state.volume;
+    sample.r *= state.cache_pan_r * state.volume;
     return sample / 2;
 }

@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+namespace {
+
 constexpr auto TOOL_NAME = L"Generator";
 
 FILTER_ITEM_SELECT::ITEM gen_type_list[] = {
@@ -257,6 +259,8 @@ bool func_proc_audio_generator(FILTER_PROC_AUDIO* audio) {
 
     return true;
 }
+
+} // namespace
 
 void CleanupGeneratorResources() {
     std::lock_guard<std::mutex> lock(g_gen_state_mutex);

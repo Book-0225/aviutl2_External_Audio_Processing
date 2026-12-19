@@ -7,6 +7,8 @@
 #include <map>
 #include <mutex>
 
+namespace {
+
 constexpr auto TOOL_NAME = L"Generator";
 
 FILTER_ITEM_SELECT gen_type2(L"波形", 0, gen_type_list);
@@ -129,6 +131,8 @@ bool func_proc_audio_generator2(FILTER_PROC_AUDIO* audio) {
     if (channels >= 2) audio->set_sample_data(bufR.data(), 1);
     return true;
 }
+
+} // namespace
 
 void CleanupGeneratorResources2() {
     std::lock_guard<std::mutex> lock(g_gen_mutex);
