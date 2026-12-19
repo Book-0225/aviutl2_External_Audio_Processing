@@ -216,7 +216,7 @@ link_directories(${CMAKE_SOURCE_DIR}/lib)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     cabinet.lib
-    crypt32.lib
+    # crypt32.lib
     rpcrt4.lib
     sdk
     pluginterfaces
