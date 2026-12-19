@@ -36,12 +36,12 @@ void ShowBreakingChangeNotices() {
             pending.push_back(&change);
     if (pending.empty())
         return;
-    std::ranges::sort(pending, [](auto* a, auto* b) { return a->version < b->version; });
+    std::ranges::sort(pending, {}, [](const BreakingChangeEntry* c) { return c->version; });
     std::wstring message = std::format(L"{}\n\n", TrText(L"EAP2は以下のバージョンで破壊的変更が行われました:"));
     for (auto* change : pending)
         message += std::format(L"[{}]\n{}\n\n", FormatVersionLabel(change->version), change->message);
     DbgMessage(message, LOG_WARN);
-    Version current = parseVersion(eap2::plugin_version);
+    const Version current = eap2::current_version;
     Version newest_breaking = pending.back()->version;
     Version ack_to = current > newest_breaking ? current : newest_breaking;
     settings.info.acked_breaking_version = ack_to;
@@ -125,11 +125,23 @@ void CreateConfig(const std::filesystem::path& path) {
                          settings, path);
 }
 
-void LoadCategory(const std::wstring& categoryName, const std::vector<ConfigEntry>& entries, const std::filesystem::path& path, ConfigLoadReport& report) {
-    for (auto& item : entries) {
-        wchar_t buffer[MAX_PATH];
-        GetPrivateProfileStringW(categoryName.c_str(), item.key.c_str(), item.defaultValue.c_str(), buffer, MAX_PATH, path.c_str());
-        LoadEntryWithFallback(categoryName, item, buffer, report);
+std::wstring ReadIniString(const std::wstring& categoryName, const std::wstring& key, const std::wstring& defaultValue, const std::filesystem::path& path) {
+    constexpr size_t max_size = 1u << 20;
+    std::wstring buffer(256, L'\0');
+    for (;;) {
+        const DWORD len = GetPrivateProfileStringW(categoryName.c_str(), key.c_str(), defaultValue.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()), path.c_str());
+        if (len + 1 < buffer.size() || buffer.size() >= max_size) {
+            buffer.resize(len);
+            return buffer;
+        }
+        buffer.resize(buffer.size() * 2);
+    }
+}
+
+void LoadCategory(const std::wstring& categoryName, const std::vector<ConfigEntry>& entries, const std::filesystem::path& path, ConfigLoadReport& report, bool onlyReloadable = false) {
+    for (const auto& item : entries) {
+        if (onlyReloadable && !item.reload) continue;
+        LoadEntryWithFallback(categoryName, item, ReadIniString(categoryName, item.key, item.defaultValue, path), report);
     }
 }
 
@@ -155,11 +167,11 @@ void LoadConfig() {
         LoadCategory(categoryName, entries, path, report);
     },
                          settings, path);
-    if (parseVersion(settings.info.version) > parseVersion(eap2::plugin_version))
+    if (parseVersion(settings.info.version) > eap2::current_version)
         DbgMessage(L"設定ファイルが現在のプラグインより新しいバージョンで作成されています", LOG_WARN);
     new_settings = settings;
     if (is_new_install) {
-        settings.info.acked_breaking_version = parseVersion(eap2::plugin_version);
+        settings.info.acked_breaking_version = eap2::current_version;
         new_settings.info.acked_breaking_version = settings.info.acked_breaking_version;
         SaveConfig();
     } else {
@@ -167,16 +179,6 @@ void LoadConfig() {
             ShowBreakingChangeNotices();
     }
     ShowConfigLoadWarning(report);
-}
-
-void ReloadCategory(const std::wstring& categoryName, const std::vector<ConfigEntry>& entries, const std::filesystem::path& path, ConfigLoadReport& report) {
-    for (auto& item : entries) {
-        if (item.reload) {
-            wchar_t buffer[MAX_PATH];
-            GetPrivateProfileStringW(categoryName.c_str(), item.key.c_str(), item.defaultValue.c_str(), buffer, MAX_PATH, path.c_str());
-            LoadEntryWithFallback(categoryName, item, buffer, report);
-        }
-    }
 }
 
 void ReloadConfig() {
@@ -187,7 +189,7 @@ void ReloadConfig() {
     }
     ConfigLoadReport report;
     ApplyToAllCategories([&report](const std::wstring& categoryName, const std::vector<ConfigEntry>& entries, const std::filesystem::path& path) {
-        ReloadCategory(categoryName, entries, path, report);
+        LoadCategory(categoryName, entries, path, report, true);
     },
                          settings, path);
     new_settings = settings;

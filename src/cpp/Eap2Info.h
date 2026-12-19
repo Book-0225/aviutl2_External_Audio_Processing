@@ -187,6 +187,7 @@ inline constexpr auto filter_name_short = L"EAP2"_fs;
 inline constexpr auto regex_info_name = L"filter_name"_fs;
 inline constexpr auto regex_tool_name = L"tool_name"_fs;
 inline constexpr auto plugin_version = fstr(PLUGIN_VERSION);
+inline constexpr Version current_version = ParseVersionStrict(plugin_version.view());
 inline constexpr auto label = filter_name_short;
 inline constexpr auto filter_name_media = filter_name + L" (Media)"_fs;
 inline constexpr auto tool_name = filter_name + L" "_fs + regex_tool_name;
