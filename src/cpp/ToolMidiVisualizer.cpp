@@ -3,270 +3,51 @@
 #include "Eap2Config.h"
 #include "FilterItemHelper.h"
 #include "MidiParser.h"
+#include "ObjectRename.h"
 #include "PluginManager.h"
+#include "SpeedIntegrator.h"
 #include "StringUtils.h"
 #include "TempoUtils.h"
+#include "VisualizerCore.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
 constexpr auto TOOL_NAME = L"MIDI Visualizer";
 
-struct PseudoRandom {
-    uint32_t state;
-
-    PseudoRandom(uint32_t seed)
-        : state(seed) {}
-
-    uint32_t Next() {
-        state = state * 1664525u + 1013904223u;
-        return state;
-    }
-
-    float NextFloat() {
-        return (Next() & 0xFFFFFF) / 16777215.0f;
-    }
-
-    float NextFloatRange(float min, float max) {
-        return min + NextFloat() * (max - min);
-    }
-};
-
-struct ProcessedNote {
-    uint32_t startTick;
-    uint32_t endTick;
-    uint8_t pitch;
-    uint8_t velocity;
-    uint8_t channel;
-};
+using visualizer::BlendPixel;
+using visualizer::BuildMidiTempoSegments;
+using visualizer::DrawBox;
+using visualizer::HsvToRgb;
+using visualizer::MidiTempoSegment;
+using visualizer::MidiTickToTime;
+using visualizer::ProcessedNote;
 
 struct VisualizerData {
     MidiParser parser;
     std::vector<ProcessedNote> notes;
     std::filesystem::path lastFilePath;
     bool isLoaded = false;
+    visualizer::NoteWindowIndex noteIndex;
 
     void RebuildNotes() {
-        notes.clear();
-        const auto& events = parser.GetEvents();
-
-        struct ActiveInfo {
-            uint32_t startTick;
-            uint8_t velocity;
-            bool active;
-        };
-
-        auto activeNotes = std::make_unique<ActiveInfo[]>(16 * 128);
-        std::memset(activeNotes.get(), 0, sizeof(ActiveInfo) * 16 * 128);
-        for (const auto& ev : events) {
-            uint8_t statusType = ev.status & 0xF0;
-            uint8_t ch = ev.status & 0x0F;
-            uint8_t note = ev.data1;
-            uint8_t vel = ev.data2;
-            if (statusType == 0x90 && vel > 0) {
-                if (activeNotes[ch * 128 + note].active) {
-                    ProcessedNote pn = { activeNotes[ch * 128 + note].startTick, ev.absoluteTick, note, activeNotes[ch * 128 + note].velocity, ch };
-                    notes.push_back(pn);
-                }
-                activeNotes[ch * 128 + note] = { ev.absoluteTick, vel, true };
-            } else if ((statusType == 0x80) || (statusType == 0x90 && vel == 0)) {
-                if (activeNotes[ch * 128 + note].active) {
-                    ProcessedNote pn = { activeNotes[ch * 128 + note].startTick, ev.absoluteTick, note, activeNotes[ch * 128 + note].velocity, ch };
-                    notes.push_back(pn);
-                    activeNotes[ch * 128 + note].active = false;
-                }
-            }
-        }
+        notes = visualizer::BuildNotes(parser.GetEvents());
+        noteIndex.Build(notes);
     }
 
     std::vector<PIXEL_RGBA> imgBuf;
+    visualizer::SpeedIntegrator speedIntegrator;
 };
 
+static std::mutex g_dataMutex;
 static std::map<int64_t, VisualizerData> g_dataMap;
-
-PIXEL_RGBA HsvToRgb(double h, double s, double v, uint8_t a = 255) {
-    double r = 0, g = 0, b = 0;
-    if (s == 0) {
-        r = v;
-        g = v;
-        b = v;
-    } else {
-        int32_t i = static_cast<int32_t>(h / 60.0);
-        double f = (h / 60.0) - i;
-        double p = v * (1.0 - s);
-        double q = v * (1.0 - s * f);
-        double t = v * (1.0 - s * (1.0 - f));
-        switch (i % 6) {
-            case 0:
-                r = v;
-                g = t;
-                b = p;
-                break;
-            case 1:
-                r = q;
-                g = v;
-                b = p;
-                break;
-            case 2:
-                r = p;
-                g = v;
-                b = t;
-                break;
-            case 3:
-                r = p;
-                g = q;
-                b = v;
-                break;
-            case 4:
-                r = t;
-                g = p;
-                b = v;
-                break;
-            case 5:
-                r = v;
-                g = p;
-                b = q;
-                break;
-        }
-    }
-    return { static_cast<uint8_t>(r * 255), static_cast<uint8_t>(g * 255), static_cast<uint8_t>(b * 255), a };
-}
-
-void BlendPixel(PIXEL_RGBA* buf, int32_t w, int32_t h, int32_t x, int32_t y, PIXEL_RGBA c) {
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    int32_t idx = y * w + x;
-
-    if (c.a == 0) return;
-    if (c.a == 255) {
-        buf[idx] = c;
-    } else {
-        PIXEL_RGBA bg = buf[idx];
-        float alpha = c.a / 255.0f;
-        float invAlpha = 1.0f - alpha;
-        buf[idx].r = static_cast<uint8_t>(c.r * alpha + bg.r * invAlpha);
-        buf[idx].g = static_cast<uint8_t>(c.g * alpha + bg.g * invAlpha);
-        buf[idx].b = static_cast<uint8_t>(c.b * alpha + bg.b * invAlpha);
-        buf[idx].a = static_cast<uint8_t>(std::min(255, bg.a + c.a));
-    }
-}
-
-void DrawBox(PIXEL_RGBA* buf, int32_t w, int32_t h, int32_t x, int32_t y, int32_t rw, int32_t rh, PIXEL_RGBA fillColor, PIXEL_RGBA borderColor, int32_t borderThick, int32_t radius, bool gradient) {
-    if (rw <= 0 || rh <= 0) return;
-    int32_t sx = std::max(0, x);
-    int32_t sy = std::max(0, y);
-    int32_t ex = std::min(w, x + rw);
-    int32_t ey = std::min(h, y + rh);
-    if (sx >= ex || sy >= ey) return;
-
-    int32_t r = std::min(radius, std::min(rw / 2, rh / 2));
-    int32_t r2 = r * r;
-
-    for (int32_t iy = sy; iy < ey; ++iy) {
-        PIXEL_RGBA* line = buf + (iy * w);
-        for (int32_t ix = sx; ix < ex; ++ix) {
-            int32_t lx = ix - x;
-            int32_t ly = iy - y;
-
-            if (r > 0) {
-                int32_t dx = 0, dy = 0;
-                if (lx < r) dx = r - lx;
-                else if (lx >= rw - r) dx = lx - (rw - r - 1);
-                if (ly < r) dy = r - ly;
-                else if (ly >= rh - r) dy = ly - (rh - r - 1);
-                if (dx > 0 && dy > 0)
-                    if (dx * dx + dy * dy > r2) continue;
-            }
-
-            bool isBorder = false;
-            if (borderThick > 0)
-                if (lx < borderThick || lx >= rw - borderThick || ly < borderThick || ly >= rh - borderThick) isBorder = true;
-
-            if (isBorder) {
-                BlendPixel(buf, w, h, ix, iy, borderColor);
-            } else {
-                PIXEL_RGBA fc = fillColor;
-                if (gradient) {
-                    float ratio = static_cast<float>(lx) / rw + static_cast<float>(ly) / rh;
-                    float factor = 1.2f - (ratio * 0.4f);
-                    fc.r = static_cast<uint8_t>(std::min(255, static_cast<int32_t>(fc.r * factor)));
-                    fc.g = static_cast<uint8_t>(std::min(255, static_cast<int32_t>(fc.g * factor)));
-                    fc.b = static_cast<uint8_t>(std::min(255, static_cast<int32_t>(fc.b * factor)));
-                }
-                BlendPixel(buf, w, h, ix, iy, fc);
-            }
-        }
-    }
-}
-
-void DrawRing(PIXEL_RGBA* buf, int32_t w, int32_t h, int32_t cx, int32_t cy, float radius, float thickness, PIXEL_RGBA col) {
-    int32_t rOut = static_cast<int32_t>(ceil(radius));
-    int32_t rIn = static_cast<int32_t>(radius - thickness);
-    if (rIn < 0) rIn = 0;
-    int32_t sx = std::max(0, cx - rOut);
-    int32_t sy = std::max(0, cy - rOut);
-    int32_t ex = std::min(w, cx + rOut);
-    int32_t ey = std::min(h, cy + rOut);
-    int32_t rOut2 = rOut * rOut;
-    int32_t rIn2 = rIn * rIn;
-    for (int32_t iy = sy; iy < ey; ++iy) {
-        for (int32_t ix = sx; ix < ex; ++ix) {
-            int32_t dx = ix - cx;
-            int32_t dy = iy - cy;
-            int32_t d2 = dx * dx + dy * dy;
-
-            if (d2 <= rOut2 && d2 >= rIn2) {
-                PIXEL_RGBA c = col;
-                if (d2 > rOut2 - rOut) c.a /= 2;
-                else if (d2 < rIn2 + rIn) c.a /= 2;
-
-                BlendPixel(buf, w, h, ix, iy, c);
-            }
-        }
-    }
-}
-
-struct MidiTempoSegment {
-    double start_tick;
-    double start_time_sec;
-    double sec_per_tick;
-};
-
-template <typename TempoEventList>
-std::vector<MidiTempoSegment> BuildMidiTempoSegments(const TempoEventList& tempos, uint16_t tpqn) {
-    std::vector<MidiTempoSegment> segs;
-    double safeTpqn = (tpqn > 0) ? static_cast<double>(tpqn) : 1.0;
-    double defaultSecPerTick = 500000.0 / (1e6 * safeTpqn);
-
-    bool hasZero = !tempos.empty() && tempos.front().absoluteTick == 0;
-    if (!hasZero) segs.push_back({ 0.0, 0.0, defaultSecPerTick });
-
-    for (const auto& t : tempos) {
-        double tick = static_cast<double>(t.absoluteTick);
-        double secPerTick = static_cast<double>(t.mpqn) / (1e6 * safeTpqn);
-        double startTime = 0.0;
-        if (!segs.empty()) {
-            double dt = tick - segs.back().start_tick;
-            startTime = segs.back().start_time_sec + dt * segs.back().sec_per_tick;
-        }
-        segs.push_back({ tick, startTime, secPerTick });
-    }
-    return segs;
-}
-
-double MidiTickToTime(const std::vector<MidiTempoSegment>& segs, double tick) {
-    if (segs.empty()) return 0.0;
-    if (tick <= segs.front().start_tick) {
-        const auto& s = segs.front();
-        return s.start_time_sec + (tick - s.start_tick) * s.sec_per_tick;
-    }
-    auto it = std::upper_bound(segs.begin(), segs.end(), tick, [](double tk, const MidiTempoSegment& s) { return tk < s.start_tick; });
-    const MidiTempoSegment& seg = *(it - 1);
-    return seg.start_time_sec + (tick - seg.start_tick) * seg.sec_per_tick;
-}
 
 FILTER_ITEM_FILE track_file(L"MIDI File", L"", L"MIDI File (*.mid)\0*.mid;*.midi\0");
 FILTER_ITEM_GROUP group_canvas(L"表示設定");
@@ -472,52 +253,15 @@ static std::vector<void*> filter_items_midi_visualizer = FilterItemHelper::ItemL
                                                                  last_midi_path)
                                                              .Build();
 
-struct RenameParam {
-    std::wstring newName;
-    std::wstring oldNameCandidate;
-    std::wstring defaultName;
-    std::string id;
-};
-
-static void func_proc_check_and_rename(void* param, EDIT_SECTION* edit) {
-    if (settings.general.auto_rename_disable) return;
-    RenameParam* p = reinterpret_cast<RenameParam*>(param);
-    OBJECT_HANDLE obj = nullptr;
-    int32_t max_layer = edit->info->layer_max;
-    for (int32_t layer = 0; layer <= max_layer; ++layer) {
-        OBJECT_HANDLE obj_temp = edit->find_object(layer, 0);
-        while (!obj) {
-            int32_t effect_count = edit->count_object_effect(obj_temp, gen_tool_name(TOOL_NAME));
-            for (int32_t i = 0; i < effect_count; ++i) {
-                std::wstring indexed_filter_name = gen_tool_name(TOOL_NAME);
-                if (i > 0) indexed_filter_name += std::format(L":{:d}", i);
-                LPCSTR hex_encoded_id_str = edit->get_object_item_value(obj_temp, indexed_filter_name.c_str(), midi_visualizer_data_param.name);
-                if (hex_encoded_id_str && hex_encoded_id_str[0] != '\0') {
-                    if (StringUtils::HexToString(hex_encoded_id_str) == p->id) {
-                        obj = obj_temp;
-                        break;
-                    }
-                }
-            }
-            int32_t end_frame = edit->get_object_layer_frame(obj_temp).end;
-            obj_temp = edit->find_object(layer, end_frame + 1);
-            if (!obj_temp) break;
-        }
-    }
-    if (!obj) return;
-    LPCWSTR currentNamePtr = edit->get_object_name(obj);
-    std::wstring currentName = currentNamePtr ? currentNamePtr : L"";
-    bool doRename = false;
-    if (currentName.empty()) doRename = true;
-    else if (currentName == p->defaultName) doRename = true;
-    else if (!p->oldNameCandidate.empty() && currentName == p->oldNameCandidate) doRename = true;
-    if (doRename) edit->set_object_name(obj, p->newName.c_str());
-}
-
 bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
     std::string midi_visualizer_id;
     int64_t objId = video->object->id;
-    VisualizerData& data = g_dataMap[objId];
+    VisualizerData* dataPtr = nullptr;
+    {
+        const std::lock_guard lock(g_dataMutex);
+        dataPtr = &g_dataMap[objId];
+    }
+    VisualizerData& data = *dataPtr;
     std::filesystem::path currentPath = track_file.value;
     if (midi_visualizer_data_param.value->uuid[0] != '\0') {
         midi_visualizer_id = midi_visualizer_data_param.value->uuid;
@@ -541,18 +285,20 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
             if (data.parser.Load(currentPath)) {
                 data.RebuildNotes();
                 data.isLoaded = true;
-                if (_wcsicmp(last_midi_path.value->last_midi_path, currentPath.c_str()) != 0) g_main_thread_tasks.push_back([midi_visualizer_id, currentPath, data] {
+                if (_wcsicmp(last_midi_path.value->last_midi_path, currentPath.c_str()) != 0) g_main_thread_tasks.push_back([midi_visualizer_id, currentPath, oldPath = data.lastFilePath] {
                     if (g_edit_handle) {
-                        RenameParam rp;
+                        object_rename::Param rp;
                         rp.id = midi_visualizer_id;
+                        rp.toolName = gen_tool_name(TOOL_NAME);
+                        rp.dataItemName = midi_visualizer_data_param.name;
                         rp.defaultName = gen_tool_name(TOOL_NAME);
                         rp.newName = std::format(L"{} ({})", rp.defaultName, currentPath.filename().wstring());
-                        if (!data.lastFilePath.empty())
-                            rp.oldNameCandidate = std::format(L"{} ({})", rp.defaultName, data.lastFilePath.filename().wstring());
+                        if (!oldPath.empty())
+                            rp.oldNameCandidate = std::format(L"{} ({})", rp.defaultName, oldPath.filename().wstring());
                         else
                             rp.oldNameCandidate = L"";
                         if (g_edit_handle->get_edit_state() == g_edit_handle->EDIT_STATE_EDIT)
-                            g_edit_handle->call_edit_section_param(&rp, func_proc_check_and_rename);
+                            g_edit_handle->call_edit_section_param(&rp, object_rename::Callback);
                     }
                 });
                 wcscpy_s(last_midi_path.value->last_midi_path, sizeof(last_midi_path.value->last_midi_path), currentPath.c_str());
@@ -652,20 +398,23 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
         };
 
         double target = currentTime;
-        double sign = (target < 0.0) ? -1.0 : 1.0;
-        double hi = std::fabs(target);
         double frameLen = (framesPerSec > 0) ? (1.0 / framesPerSec) : (1.0 / 30.0);
-        double accumTick = 0.0;
-        const int64_t steps = static_cast<int64_t>(std::ceil(hi / frameLen));
-        for (int64_t i = 0; i < steps; i++) {
-            const double t = static_cast<double>(i) * frameLen;
-            const double dt = std::min(frameLen, hi - t);
-            const double mid = sign * (t + dt * 0.5);
-            const double rate = InstantTempoTickRate(mid);
-            const double spd = GetTrackValueAt(L"速度", mid, track_speed_mul.value);
-            accumTick += dt * rate * spd;
+        double tempoSignature = 0.0;
+        if (select_bpm_sync_visualizer.value == 1) {
+            tempoSignature = static_cast<double>(midiTempoSegs.size());
+            for (const auto& sg : midiTempoSegs) tempoSignature += sg.start_tick * 1e-3 + sg.sec_per_tick;
+        } else if (select_bpm_sync_visualizer.value == 2) {
+            tempoSignature = static_cast<double>(segments.size());
+            for (const auto& sg : segments) tempoSignature += sg.start_time * 1e-3 + sg.ticks_per_sec;
         }
-        currentTick = static_cast<int64_t>(sign * accumTick);
+        const visualizer::SpeedIntegrator::Key integratorKey{
+            select_bpm_sync_visualizer.value, static_cast<int32_t>(tpqn), static_cast<int64_t>(video->object->frame_s),
+            frameLen, timeTotal, track_speed_mul.value, track_manual_bpm.value, tempoSignature
+        };
+        const double accumulated = data.speedIntegrator.Integrate(integratorKey, target, frameLen, [&](double mid) {
+            return std::pair<double, double>{ InstantTempoTickRate(mid), GetTrackValueAt(L"速度", mid, track_speed_mul.value) };
+        });
+        currentTick = static_cast<int64_t>(accumulated);
 
         double instRate = InstantTempoTickRate(target);
         double instSpeed = GetTrackValueAt(L"速度", target, track_speed_mul.value);
@@ -788,8 +537,8 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
         col.a = 255;
         return col;
     };
-    std::vector<PIXEL_RGBA> activeKeyColors(128, { 0, 0, 0, 0 });
-    std::vector<bool> keyIsActive(128, false);
+    std::array<PIXEL_RGBA, 128> activeKeyColors{};
+    std::array<bool, 128> keyIsActive{};
     double maxLookBackSec = std::max(rippleLife, particleLife);
     int64_t lookBackTicks = static_cast<int64_t>(maxLookBackSec * ticksPerSec);
     int64_t searchStartTick = currentTick - lookBackTicks;
@@ -802,7 +551,14 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
     };
 
     std::vector<EffectEvent> effectEvents;
-    for (const auto& note : data.notes) {
+    const auto notesIn = [&](int64_t winStart, int64_t winEnd) -> std::span<const ProcessedNote> {
+        const auto [first, last] = data.noteIndex.Range(winStart, winEnd);
+        return std::span<const ProcessedNote>(data.notes).subspan(first, last - first);
+    };
+    const std::span<const ProcessedNote> reactionNotes = (reactionMode > 0)
+                                                             ? notesIn(currentTick - std::max<int64_t>(lookBackTicks, 0) - 2, currentTick + 1)
+                                                             : std::span<const ProcessedNote>{};
+    for (const auto& note : reactionNotes) {
         if (filterCh != 0 && note.channel != (filterCh - 1)) continue;
         if (hidePerc && note.channel == 9) continue;
         if (note.pitch < minKey || note.pitch > maxKey) continue;
@@ -834,7 +590,7 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
 
     std::vector<ParticleEvent> particleEvents;
     if (enableParticle && reactionMode > 0) {
-        for (const auto& note : data.notes) {
+        for (const auto& note : reactionNotes) {
             if (filterCh != 0 && note.channel != (filterCh - 1)) continue;
             if (hidePerc && note.channel == 9) continue;
             if (note.pitch < minKey || note.pitch > maxKey) continue;
@@ -934,7 +690,7 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
         double pixelsPerBeat = zoomT * tpqn;
         if (pixelsPerBeat > 0.5) {
             int64_t tickOffset = static_cast<int64_t>(maxDim / zoomT) + static_cast<int64_t>(scrollPos / zoomT) + tpqn * 8;
-            int64_t minTick = std::max(0ll, currentTick - tickOffset);
+            int64_t minTick = std::max<int64_t>(0, currentTick - tickOffset);
             int64_t maxTick = currentTick + tickOffset;
             int64_t startLoopTick = (minTick / tpqn) * tpqn;
             for (int64_t t = startLoopTick; t < maxTick; t += tpqn) {
@@ -1114,7 +870,12 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
         }
     }
     if (drawNotes) {
-        for (const auto& note : data.notes) {
+        std::span<const ProcessedNote> visibleNotes = data.notes;
+        if (!fixedSpeed) {
+            const double axisLen = (scrollMode == 0 || scrollMode == 1) ? static_cast<double>(w) : static_cast<double>(h);
+            if (const auto win = visualizer::VisibleTickWindow(currentTick, scrollPos, zoomT, axisLen, pad)) visibleNotes = notesIn(win->start, win->end);
+        }
+        for (const auto& note : visibleNotes) {
             if (filterCh != 0 && note.channel != (filterCh - 1)) continue;
             if (hidePerc && note.channel == 9) continue;
             if (note.pitch < minKey || note.pitch > maxKey) continue;
@@ -1169,7 +930,7 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
     }
     if (enableParticle && reactionMode > 0) {
         float emissionInterval = 0.01f;
-        for (const auto& note : data.notes) {
+        for (const auto& note : reactionNotes) {
             if (filterCh != 0 && note.channel != (filterCh - 1)) continue;
             if (hidePerc && note.channel == 9) continue;
             if (note.pitch < minKey || note.pitch > maxKey) continue;
@@ -1226,6 +987,7 @@ bool func_proc_video_midi_visualizer(FILTER_PROC_VIDEO* video) {
 }
 
 void CleanupMidiVisualizerResources() {
+    const std::lock_guard lock(g_dataMutex);
     g_dataMap.clear();
 }
 
