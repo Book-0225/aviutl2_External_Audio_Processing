@@ -81,6 +81,7 @@ set(SOURCES
     src/cpp/PluginManager.cpp
     src/cpp/SubPluginPicker.cpp
     src/cpp/ToolAnalyzer.cpp
+    src/cpp/ToolAnalyzerPaint.cpp
     src/cpp/ToolAutoWah.cpp
     src/cpp/ToolChainComp.cpp
     src/cpp/ToolChainDynamicEQ.cpp
