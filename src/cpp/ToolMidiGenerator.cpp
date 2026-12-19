@@ -1,8 +1,10 @@
+#include "Avx2Utils.h"
 #include "Eap2Common.h"
 #include "FilterItemHelper.h"
 #include "MidiParser.h"
 #include "SynthCommon.h"
 #include "TempoUtils.h"
+#include "ToolCommon.h"
 
 #define TSF_IMPLEMENTATION
 #include "tsf.h"
@@ -16,6 +18,8 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+namespace {
 
 constexpr auto TOOL_NAME = L"MIDI Generator";
 
@@ -54,28 +58,28 @@ FilterItemHelper::WithHide<FILTER_ITEM_TRACK> midi_cutoff(HideNotBuiltIn, L"カ�
 FilterItemHelper::WithHide<FILTER_ITEM_TRACK> midi_reso(HideNotBuiltIn, L"レゾナンス", 0.0, 0.0, 1.0, 0.01);
 FilterItemHelper::WithHide<FILTER_ITEM_TRACK> midi_detune(HideNotBuiltIn, L"デチューン", 0.2, 0.0, 1.0, 0.01);
 
-static std::vector<void*> filter_items_midi_gen = FilterItemHelper::ItemList()
-                                                      .Add(
-                                                          midi_file,
-                                                          midi_sync_mode,
-                                                          midi_fixed_bpm,
-                                                          midi_offset,
-                                                          render_mode,
-                                                          sf2_group,
-                                                          sf2_file,
-                                                          sf2_master_volume,
-                                                          sf2_reverb_level,
-                                                          built_in_group,
-                                                          midi_type,
-                                                          midi_timbre,
-                                                          midi_attack,
-                                                          midi_decay,
-                                                          midi_sustain,
-                                                          midi_release,
-                                                          midi_cutoff,
-                                                          midi_reso,
-                                                          midi_detune)
-                                                      .Build();
+std::vector<void*> filter_items_midi_gen = FilterItemHelper::ItemList()
+                                               .Add(
+                                                   midi_file,
+                                                   midi_sync_mode,
+                                                   midi_fixed_bpm,
+                                                   midi_offset,
+                                                   render_mode,
+                                                   sf2_group,
+                                                   sf2_file,
+                                                   sf2_master_volume,
+                                                   sf2_reverb_level,
+                                                   built_in_group,
+                                                   midi_type,
+                                                   midi_timbre,
+                                                   midi_attack,
+                                                   midi_decay,
+                                                   midi_sustain,
+                                                   midi_release,
+                                                   midi_cutoff,
+                                                   midi_reso,
+                                                   midi_detune)
+                                               .Build();
 
 struct RendererInitParams {
     double sample_rate = 44100.0;
@@ -127,7 +131,7 @@ class InternalSynthRenderer : public ISynthRenderer {
     }
 
     void NoteOn(int32_t ch, int32_t note, float velocity, double time_sec) override {
-        VoiceState* v = AllocVoice_(note, velocity, time_sec, ch);
+        AllocVoice_(note, velocity, time_sec, ch);
     }
 
     void NoteOff(int32_t ch, int32_t note, double time_sec) override {
@@ -164,8 +168,7 @@ class InternalSynthRenderer : public ISynthRenderer {
         }
     }
 
-    void ProgramChange(int32_t ch, int32_t program) override {
-        // 要らない
+    void ProgramChange(int32_t, int32_t) override {
     }
 
     void AllNotesOff() override {
@@ -183,25 +186,35 @@ class InternalSynthRenderer : public ISynthRenderer {
         channels_.fill(ChannelState{});
     }
 
-    void Render(float* bufL, float* bufR, int32_t total_samples,
-                double start_time_sec, double Fs) override {
+    void Render(float* bufL, float* bufR, int32_t total_samples, double start_time_sec, double Fs) override {
+        struct ActiveVoice {
+            VoiceState* v;
+            SynthParams lp;
+        };
+
+        std::array<ActiveVoice, MAX_VOICES> active;
+        size_t active_count = 0;
+        for (auto& v : voices_) {
+            if (!v.active) continue;
+            const auto& ch = channels_[v.channel];
+            v.modWheel = ch.modWheel;
+            v.volume = ch.volume;
+            v.pan = ch.pan;
+            SynthParams lp = params_;
+            lp.freq = MidiParser::CalculateFrequency(v.noteNumber, ch.pitchBend);
+            active[active_count++] = { &v, lp };
+        }
+
         for (int32_t i = 0; i < total_samples; ++i) {
-            double t = start_time_sec + static_cast<double>(i) / Fs;
+            const double t = start_time_sec + static_cast<double>(i) / Fs;
             StereoSample mix = { 0.0f, 0.0f };
 
-            for (auto& v : voices_) {
+            for (size_t k = 0; k < active_count; ++k) {
+                VoiceState& v = *active[k].v;
                 if (!v.active) continue;
+                const SynthParams& lp = active[k].lp;
 
-                const auto& ch = channels_[v.channel];
-                v.modWheel = ch.modWheel;
-                v.volume = ch.volume;
-                v.pan = ch.pan;
-
-                float freq_hz = MidiParser::CalculateFrequency(v.noteNumber, ch.pitchBend);
-                SynthParams lp = params_;
-                lp.freq = freq_hz;
-
-                double note_elapsed = t - v.noteOnTime;
+                const double note_elapsed = t - v.noteOnTime;
                 double effective_dur = 100000.0;
                 if (v.noteOffTime >= 0.0) {
                     effective_dur = v.noteOffTime - v.noteOnTime;
@@ -295,12 +308,12 @@ class SF2SynthRenderer : public ISynthRenderer {
         if (tsf_) tsf_close(tsf_);
     }
 
-    void NoteOn(int32_t ch, int32_t note, float velocity, double time_sec) override {
+    void NoteOn(int32_t ch, int32_t note, float velocity, double) override {
         if (!tsf_) return;
         tsf_channel_note_on(tsf_, ch, note, velocity);
     }
 
-    void NoteOff(int32_t ch, int32_t note, double time_sec) override {
+    void NoteOff(int32_t ch, int32_t note, double) override {
         if (!tsf_) return;
         tsf_channel_note_off(tsf_, ch, note);
     }
@@ -359,10 +372,8 @@ class SF2SynthRenderer : public ISynthRenderer {
 
     void ProgramChange(int32_t ch, int32_t program) override {
         if (!tsf_) return;
-        int32_t bank = bankMSB_[ch] * 128 + bankLSB_[ch];
-        int32_t drum = (ch == 9) ? 1 : 0;
+        const int32_t bank = bankMSB_[ch] * 128 + bankLSB_[ch];
         tsf_channel_set_bank_preset(tsf_, ch, bank, program);
-        (void)drum;
     }
 
     void AllNotesOff() override {
@@ -383,7 +394,7 @@ class SF2SynthRenderer : public ISynthRenderer {
     }
 
     void Render(float* bufL, float* bufR, int32_t total_samples,
-                double start_time_sec, double Fs) override {
+                double, double) override {
         if (!tsf_) {
             std::fill(bufL, bufL + total_samples, 0.0f);
             std::fill(bufR, bufR + total_samples, 0.0f);
@@ -397,7 +408,7 @@ class SF2SynthRenderer : public ISynthRenderer {
                 tsf_channel_midi_control(tsf_, ch, 91, rev_val);
         }
 
-        interleavedBuf_.resize(total_samples * 2);
+        interleavedBuf_.resize(static_cast<size_t>(total_samples) * 2);
         tsf_render_float(tsf_, interleavedBuf_.data(), total_samples, 0);
 
         for (int32_t i = 0; i < total_samples; ++i) {
@@ -452,11 +463,16 @@ class SF2SynthRenderer : public ISynthRenderer {
     }
 };
 
+enum class RendererKind { None,
+                          Internal,
+                          SF2 };
+
 class MidiPlayer {
   public:
     MidiParser parser;
     std::filesystem::path currentMidiPath;
     std::unique_ptr<ISynthRenderer> renderer;
+    RendererKind renderer_kind = RendererKind::None;
 
     int64_t last_sample_pos = -1;
     size_t next_event_index = 0;
@@ -487,12 +503,12 @@ class MidiPlayer {
         if (renderer) renderer->AllNotesOff();
     }
 
-    void PreRoll(double current_time_sec,
-                 const std::function<int64_t(double)>& TimeToTick) {
+    template <class TimeToTickFn>
+    void PreRoll(double current_time_sec, TimeToTickFn&& TimeToTick) {
         if (!renderer) return;
         renderer->Reset();
 
-        int64_t current_tick = TimeToTick(current_time_sec);
+        const int64_t current_tick = TimeToTick(current_time_sec);
         if (current_tick <= 0) {
             next_event_index = 0;
             return;
@@ -500,30 +516,7 @@ class MidiPlayer {
 
         const auto& events = parser.GetEvents();
 
-        struct NoteKey {
-            int32_t ch, note;
-        };
-
-        struct NoteInfo {
-            int32_t velocity;
-            int64_t onTick;
-        };
-
-        auto cmp = [](NoteKey a, NoteKey b) {
-            return a.ch < b.ch || (a.ch == b.ch && a.note < b.note);
-        };
-        std::map<NoteKey, NoteInfo, decltype(cmp)> active_notes(cmp);
-
-        std::array<int32_t, 16> prog{};
-        prog.fill(0);
-        std::array<int32_t, 16> bankMSB{};
-        bankMSB.fill(0);
-        std::array<int32_t, 16> bankLSB{};
-        bankLSB.fill(0);
-        std::array<int32_t, 16> pbend{};
-        pbend.fill(8192);
-        std::array<std::array<int32_t, 128>, 16> cc{};
-        for (auto& row : cc) row.fill(-1);
+        std::array<std::array<int32_t, 128>, 16> active_velocity{};
 
         for (size_t i = 0; i < events.size(); ++i) {
             const auto& ev = events[i];
@@ -532,40 +525,34 @@ class MidiPlayer {
                 break;
             }
             next_event_index = i + 1;
-            uint8_t status = ev.status & 0xF0;
-            int32_t ch = ev.status & 0x0F;
+            const uint8_t status = ev.status & 0xF0;
+            const int32_t ch = ev.status & 0x0F;
+            if (status != 0xC0 && ev.data1 >= 128) continue;
             if (status == 0x90) {
-                if (ev.data2 > 0) {
-                    active_notes[{ ch, ev.data1 }] = { ev.data2, ev.absoluteTick };
-                } else {
-                    active_notes.erase({ ch, ev.data1 });
-                }
+                active_velocity[ch][ev.data1] = (ev.data2 > 0) ? ev.data2 : 0;
             } else if (status == 0x80) {
-                active_notes.erase({ ch, ev.data1 });
+                active_velocity[ch][ev.data1] = 0;
             } else if (status == 0xC0) {
-                prog[ch] = ev.data1;
                 renderer->ProgramChange(ch, ev.data1);
             } else if (status == 0xE0) {
-                int32_t val = MidiParser::CombineBytes14(ev.data1, ev.data2);
-                pbend[ch] = val;
-                renderer->PitchBend(ch, val);
+                renderer->PitchBend(ch, MidiParser::CombineBytes14(ev.data1, ev.data2));
             } else if (status == 0xB0) {
-                cc[ch][ev.data1] = ev.data2;
                 renderer->ControlChange(ch, ev.data1, ev.data2);
             }
         }
-        for (const auto& kv : active_notes) {
-            renderer->NoteOn(kv.first.ch, kv.first.note,
-                             kv.second.velocity / 127.0f,
-                             current_time_sec - 0.01);
+        for (int32_t ch = 0; ch < 16; ++ch) {
+            for (int32_t note = 0; note < 128; ++note) {
+                if (active_velocity[ch][note] > 0)
+                    renderer->NoteOn(ch, note, active_velocity[ch][note] / 127.0f, current_time_sec - 0.01);
+            }
         }
     }
 
     void DispatchEvent(const RawMidiEvent& ev, double time_sec) {
         if (!renderer) return;
 
-        uint8_t status = ev.status & 0xF0;
-        int32_t ch = ev.status & 0x0F;
+        const uint8_t status = ev.status & 0xF0;
+        const int32_t ch = ev.status & 0x0F;
 
         switch (status) {
             case 0x90:
@@ -590,21 +577,19 @@ class MidiPlayer {
     }
 };
 
-static std::mutex g_midi_mutex;
-static std::map<int64_t, MidiPlayer> g_midi_players;
+std::mutex g_midi_mutex;
+std::map<int64_t, MidiPlayer> g_midi_players;
 
 bool func_proc_audio_midi(FILTER_PROC_AUDIO* audio) {
-    int32_t total_samples = audio->object->sample_num;
+    const int32_t total_samples = audio->object->sample_num;
     if (total_samples <= 0) return true;
-    int64_t current_obj_sample_index = audio->object->sample_index;
-    double Fs = (audio->scene->sample_rate > 0)
-                    ? static_cast<double>(audio->scene->sample_rate)
-                    : 44100.0;
+    const int64_t current_obj_sample_index = audio->object->sample_index;
+    const double Fs = tool::SampleRate(audio);
 
     if (!midi_file.value || std::filesystem::path(midi_file.value).empty())
         return true;
 
-    std::filesystem::path midi_path(midi_file.value);
+    const std::filesystem::path midi_path(midi_file.value);
 
     const int32_t mode_render = render_mode.value;
 
@@ -612,7 +597,7 @@ bool func_proc_audio_midi(FILTER_PROC_AUDIO* audio) {
     sp.type = midi_type.value;
     sp.attack = midi_attack.value / 1000.0;
     sp.decay = midi_decay.value / 1000.0;
-    sp.sustain = static_cast<float>(std::pow(10.0, midi_sustain.value / 20.0));
+    sp.sustain = static_cast<float>(tool::DbToLinear(midi_sustain.value));
     sp.release = midi_release.value / 1000.0;
     sp.timbre = static_cast<float>(midi_timbre.value);
     sp.filter_cutoff = static_cast<float>(midi_cutoff.value);
@@ -620,97 +605,93 @@ bool func_proc_audio_midi(FILTER_PROC_AUDIO* audio) {
     sp.detune = static_cast<float>(midi_detune.value);
     sp.freq = 440.0f;
 
-    double offset_sec = midi_offset.value;
-    double fixed_bpm = midi_fixed_bpm.value;
-    int32_t sync_mode = midi_sync_mode.value;
+    const double offset_sec = midi_offset.value;
+    const double fixed_bpm = midi_fixed_bpm.value;
+    const int32_t sync_mode = midi_sync_mode.value;
 
     MidiPlayer* player = nullptr;
+    {
+        const std::lock_guard lock(g_midi_mutex);
+        player = &g_midi_players[audio->object->effect_id];
+    }
+
     bool seek_detected = false;
     bool renderer_dirty = false;
 
-    {
-        std::lock_guard<std::mutex> lock(g_midi_mutex);
-        player = &g_midi_players[audio->object->effect_id];
+    if (!player->Load(midi_path)) return true;
 
-        if (!player->Load(midi_path)) return true;
-
-        if (player->current_Fs != Fs) {
-            player->current_Fs = Fs;
-            if (player->renderer)
-                player->renderer->Init({ Fs });
-            renderer_dirty = true;
-        }
-
-        bool need_internal = (mode_render == 0);
-        bool need_sf2 = (mode_render == 1);
-
-        auto* cur_internal = dynamic_cast<InternalSynthRenderer*>(player->renderer.get());
-        auto* cur_sf2 = dynamic_cast<SF2SynthRenderer*>(player->renderer.get());
-
-        if (need_internal && !cur_internal) {
-            auto r = std::make_unique<InternalSynthRenderer>();
-            r->Init({ Fs });
-            player->renderer = std::move(r);
-            renderer_dirty = true;
-        } else if (need_sf2 && !cur_sf2) {
-            auto r = std::make_unique<SF2SynthRenderer>();
-            r->Init({ Fs });
-            player->renderer = std::move(r);
-            cur_sf2 = static_cast<SF2SynthRenderer*>(player->renderer.get());
-            renderer_dirty = true;
-        }
-
-        if (need_sf2 && cur_sf2) {
-            std::filesystem::path sf2_path =
-                (sf2_file.value && *sf2_file.value) ? std::filesystem::path(sf2_file.value)
-                                                    : std::filesystem::path{};
-            if (!sf2_path.empty()) {
-                if (!cur_sf2->LoadFile(sf2_path)) return true;
-            } else {
-                return true;
-            }
-            cur_sf2->masterVolume = static_cast<float>(sf2_master_volume.value);
-            cur_sf2->reverbLevel = static_cast<float>(sf2_reverb_level.value);
-        }
-
-        if (need_internal && cur_internal) {
-            cur_internal->SetSynthParams(sp);
-        }
-
-        if (!renderer_dirty &&
-            player->last_sample_pos != -1 &&
-            std::abs(player->last_sample_pos - current_obj_sample_index) > 100) {
-            seek_detected = true;
-        }
-        player->last_sample_pos = current_obj_sample_index + total_samples;
+    if (player->current_Fs != Fs) {
+        player->current_Fs = Fs;
+        if (player->renderer) player->renderer->Init({ Fs });
+        renderer_dirty = true;
     }
-    uint16_t tpqn = player->parser.GetTPQN();
-    double tick_factor = (fixed_bpm * tpqn) / 60.0;
+
+    const bool need_internal = (mode_render == 0);
+    const bool need_sf2 = (mode_render == 1);
+
+    if (need_internal && player->renderer_kind != RendererKind::Internal) {
+        auto r = std::make_unique<InternalSynthRenderer>();
+        r->Init({ Fs });
+        player->renderer = std::move(r);
+        player->renderer_kind = RendererKind::Internal;
+        renderer_dirty = true;
+    } else if (need_sf2 && player->renderer_kind != RendererKind::SF2) {
+        auto r = std::make_unique<SF2SynthRenderer>();
+        r->Init({ Fs });
+        player->renderer = std::move(r);
+        player->renderer_kind = RendererKind::SF2;
+        renderer_dirty = true;
+    }
+
+    if (!player->renderer) return true;
+
+    if (need_sf2) {
+        auto* cur_sf2 = static_cast<SF2SynthRenderer*>(player->renderer.get());
+        const std::filesystem::path sf2_path = (sf2_file.value && *sf2_file.value) ? std::filesystem::path(sf2_file.value) : std::filesystem::path{};
+        if (sf2_path.empty()) return true;
+        if (!cur_sf2->LoadFile(sf2_path)) return true;
+        cur_sf2->masterVolume = static_cast<float>(sf2_master_volume.value);
+        cur_sf2->reverbLevel = static_cast<float>(sf2_reverb_level.value);
+    }
+
+    if (need_internal) {
+        static_cast<InternalSynthRenderer*>(player->renderer.get())->SetSynthParams(sp);
+    }
+
+    if (!renderer_dirty &&
+        player->last_sample_pos != -1 &&
+        std::abs(player->last_sample_pos - current_obj_sample_index) > 100) {
+        seek_detected = true;
+    }
+    player->last_sample_pos = current_obj_sample_index + total_samples;
+
+    const uint16_t tpqn = player->parser.GetTPQN();
+    const double tick_factor = (fixed_bpm * tpqn) / 60.0;
     std::vector<AviUtl_Tempo_Segment> segments;
     double tick_at_offset = 0.0;
     if (sync_mode == 2) {
-        std::vector<BPM_INFO> bpm_list = get_all_bpm(audio->edit);
+        const std::vector<BPM_INFO> bpm_list = get_all_bpm(audio->edit);
         segments = build_aviutl_tempo_segments(bpm_list, tpqn);
         tick_at_offset = aviutl_cumulative_tick(segments, offset_sec);
     }
 
-    bool use_manual_naive = (sync_mode == 0) || (sync_mode == 2 && segments.empty());
-    double buf_t_start = static_cast<double>(current_obj_sample_index) / Fs;
+    const bool use_manual_naive = (sync_mode == 0) || (sync_mode == 2 && segments.empty());
+    const double buf_t_start = static_cast<double>(current_obj_sample_index) / Fs;
     if (use_manual_naive) {
         bool discontinuous = seek_detected || renderer_dirty ||
                              current_obj_sample_index == 0 ||
                              player->manual_tick_time < 0.0;
         if (!discontinuous) {
-            double dt_check = buf_t_start - player->manual_tick_time;
+            const double dt_check = buf_t_start - player->manual_tick_time;
             if (dt_check < 0.0 || dt_check > 1.0) discontinuous = true;
         }
 
         if (discontinuous) {
-            double midi_time0 = buf_t_start - offset_sec;
+            const double midi_time0 = buf_t_start - offset_sec;
             player->manual_tick_accum = (midi_time0 > 0.0) ? midi_time0 * tick_factor : 0.0;
         } else {
-            double dt = buf_t_start - player->manual_tick_time;
-            double midi_time_start = buf_t_start - offset_sec;
+            const double dt = buf_t_start - player->manual_tick_time;
+            const double midi_time_start = buf_t_start - offset_sec;
             if (midi_time_start >= 0.0)
                 player->manual_tick_accum += dt * tick_factor;
             else
@@ -720,11 +701,11 @@ bool func_proc_audio_midi(FILTER_PROC_AUDIO* audio) {
     }
 
     auto TimeToTick = [&](double t_sec) -> int64_t {
-        double midi_time = t_sec - offset_sec;
+        const double midi_time = t_sec - offset_sec;
         if (midi_time < 0) return -1;
         if (sync_mode == 1) return player->parser.GetTickAtTime(midi_time);
         if (sync_mode == 2 && !segments.empty()) {
-            double cum_now = aviutl_cumulative_tick(segments, t_sec);
+            const double cum_now = aviutl_cumulative_tick(segments, t_sec);
             return static_cast<int64_t>(cum_now - tick_at_offset);
         }
         double local_dt = t_sec - buf_t_start;
@@ -733,50 +714,36 @@ bool func_proc_audio_midi(FILTER_PROC_AUDIO* audio) {
     };
 
     if (seek_detected || renderer_dirty || current_obj_sample_index == 0) {
-        double t0 = buf_t_start;
-        player->PreRoll(t0, TimeToTick);
+        player->PreRoll(buf_t_start, TimeToTick);
     }
 
-    thread_local std::vector<float> bufL, bufR;
-    if (bufL.size() < static_cast<size_t>(total_samples)) {
-        bufL.resize(total_samples);
-        bufR.resize(total_samples);
-    }
-    std::fill(bufL.begin(), bufL.begin() + total_samples, 0.0f);
-    std::fill(bufR.begin(), bufR.begin() + total_samples, 0.0f);
+    const auto n = static_cast<size_t>(total_samples);
+    float* const bufL = tool::ScratchBuffer<0>(n);
+    float* const bufR = tool::ScratchBuffer<1>(n);
     const auto& events = player->parser.GetEvents();
     for (int32_t i = 0; i < total_samples; ++i) {
-        double t = static_cast<double>(current_obj_sample_index + i) / Fs;
-        int64_t tick = TimeToTick(t);
-        if (tick >= 0) {
-            while (player->next_event_index < events.size()) {
-                const auto& ev = events[player->next_event_index];
-                if (ev.absoluteTick > tick) break;
-                player->DispatchEvent(ev, t);
-                player->next_event_index++;
-            }
+        if (player->next_event_index >= events.size()) break;
+        const double t = static_cast<double>(current_obj_sample_index + i) / Fs;
+        const int64_t tick = TimeToTick(t);
+        if (tick < 0) continue;
+        while (player->next_event_index < events.size()) {
+            const auto& ev = events[player->next_event_index];
+            if (ev.absoluteTick > tick) break;
+            player->DispatchEvent(ev, t);
+            player->next_event_index++;
         }
     }
-    double start_time = static_cast<double>(current_obj_sample_index) / Fs;
-    player->renderer->Render(bufL.data(), bufR.data(), total_samples, start_time, Fs);
-    if (audio->object->channel_num >= 1) audio->set_sample_data(bufL.data(), 0);
-    if (audio->object->channel_num >= 2) audio->set_sample_data(bufR.data(), 1);
+    player->renderer->Render(bufL, bufR, total_samples, buf_t_start, Fs);
+    if (audio->object->channel_num >= 1) audio->set_sample_data(bufL, 0);
+    if (audio->object->channel_num >= 2) audio->set_sample_data(bufR, 1);
     return true;
 }
 
+} // namespace
+
 void CleanupMidiGeneratorResources() {
-    std::lock_guard<std::mutex> lock(g_midi_mutex);
+    const std::lock_guard lock(g_midi_mutex);
     g_midi_players.clear();
 }
 
-FILTER_PLUGIN_TABLE filter_plugin_table_midi_gen = {
-    TYPE_AUDIO_MEDIA,
-    gen_tool_name(TOOL_NAME),
-    eap2::label.c_str(),
-    gen_filter_info(TOOL_NAME),
-    filter_items_midi_gen.data(),
-    nullptr,
-    func_proc_audio_midi,
-    nullptr,
-    nullptr
-};
+FILTER_PLUGIN_TABLE filter_plugin_table_midi_gen = tool::MakeAudioFilterTable<TYPE_AUDIO_MEDIA>(TOOL_NAME, filter_items_midi_gen, func_proc_audio_midi);

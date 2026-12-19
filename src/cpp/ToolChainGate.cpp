@@ -2,12 +2,15 @@
 #include "ChainManager.h"
 #include "Eap2Common.h"
 #include "FilterItemHelper.h"
+#include "ToolCommon.h"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <mutex>
 #include <vector>
+
+namespace {
 
 constexpr auto TOOL_NAME = L"Chain Gate";
 
@@ -17,100 +20,52 @@ FILTER_ITEM_TRACK chain_gate_ratio(L"Ratio", 4.0, 1.0, 20.0, 0.1, nullptr, 1.0);
 FILTER_ITEM_TRACK chain_gate_attack(L"Attack", 5.0, 0.1, 100.0, 0.1, nullptr, 1.0);
 FILTER_ITEM_TRACK chain_gate_release(L"Release", 50.0, 10.0, 1000.0, 1.0, nullptr, 1.0);
 
-static std::vector<void*> filter_items_chain_gate = FilterItemHelper::ItemList()
-                                                        .Add(
-                                                            chain_gate_id,
-                                                            chain_gate_thresh,
-                                                            chain_gate_ratio,
-                                                            chain_gate_attack,
-                                                            chain_gate_release)
-                                                        .Build();
+std::vector<void*> filter_items_chain_gate = FilterItemHelper::ItemList()
+                                                 .Add(
+                                                     chain_gate_id,
+                                                     chain_gate_thresh,
+                                                     chain_gate_ratio,
+                                                     chain_gate_attack,
+                                                     chain_gate_release)
+                                                 .Build();
 
-struct ChaingateState {
+struct ChaingateState : ChainReceiverState {
     double gate_envelope = 0.0;
     int64_t last_sample_index = -1;
-    std::array<uint32_t, ChainManager::MAX_PER_ID> last_update_count = { 0 };
-    std::array<int32_t, ChainManager::MAX_PER_ID> missed_count = { 0 };
 };
 
-static std::mutex g_chain_state_mutex;
-static std::map<int64_t, ChaingateState> g_chain_states;
-const int32_t BLOCK_SIZE = 64;
+tool::StateRegistry<ChaingateState> g_states;
 
 bool func_proc_audio_chain_gate(FILTER_PROC_AUDIO* audio) {
-    int32_t total_samples = audio->object->sample_num;
+    const int32_t total_samples = audio->object->sample_num;
     if (total_samples <= 0) return true;
-    int32_t channels = std::min(2, audio->object->channel_num);
 
-    int32_t id_idx = static_cast<int32_t>(chain_gate_id.value) - 1;
-    double gate_th_db = chain_gate_thresh.value;
-    double gate_ratio = chain_gate_ratio.value;
-    double gate_att_ms = chain_gate_attack.value;
-    double gate_rel_ms = chain_gate_release.value;
+    const int32_t id_idx = static_cast<int32_t>(chain_gate_id.value) - 1;
+    const double gate_th_db = chain_gate_thresh.value;
+    const double gate_ratio = chain_gate_ratio.value;
+    const double gate_att_ms = chain_gate_attack.value;
+    const double gate_rel_ms = chain_gate_release.value;
 
     if (id_idx < 0 || id_idx >= ChainManager::MAX_ID) return true;
     if (gate_ratio == 1.0) return true;
 
-    ChaingateState* state = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_chain_state_mutex);
-        state = &g_chain_states[audio->object->effect_id];
-        if (state->last_sample_index != -1 &&
-            state->last_sample_index != audio->object->sample_index) {
-            state->gate_envelope = 0.0;
-            state->missed_count.fill(0);
-        }
-        state->last_sample_index = audio->object->sample_index + total_samples;
-    }
+    ChaingateState& state = g_states.Acquire(audio, [](ChaingateState& s) {
+        s.gate_envelope = 0.0;
+        s.missed_count.fill(0);
+    });
 
-    double Fs = (audio->scene->sample_rate > 0) ? audio->scene->sample_rate : 44100.0;
-    double gate_att_coef = 1.0 - std::exp(-1.0 / (std::max(0.1, gate_att_ms) * 0.001 * Fs));
-    double gate_rel_coef = 1.0 - std::exp(-1.0 / (std::max(0.1, gate_rel_ms) * 0.001 * Fs));
+    const double Fs = tool::SampleRate(audio);
+    const double gate_att_coef = tool::SmoothingCoef(std::max(0.1, gate_att_ms), Fs);
+    const double gate_rel_coef = tool::SmoothingCoef(std::max(0.1, gate_rel_ms), Fs);
 
-    thread_local std::vector<float> bufL, bufR;
-    if (bufL.size() < static_cast<size_t>(total_samples)) {
-        bufL.resize(total_samples);
-        bufR.resize(total_samples);
-    }
+    tool::StereoIO io(audio);
+    const double trigger_abs = ChainManager::ReadSidechainLevel(id_idx, state);
 
-    if (channels >= 1) audio->get_sample_data(bufL.data(), 0);
-    if (channels >= 2) audio->get_sample_data(bufR.data(), 1);
-    else if (channels == 1) Avx2Utils::CopyBufferAVX2(bufR.data(), bufL.data(), total_samples);
+    double current_gate_env = state.gate_envelope;
+    alignas(32) float temp_gain[tool::kBlockSize];
 
-    double sidechain_input = 0.0;
-    {
-        std::lock_guard<std::mutex> lock(ChainManager::chains_mutexes[id_idx]);
-        std::array<double, ChainManager::MAX_PER_ID> levels;
-        auto& chain = ChainManager::chains[id_idx];
-        for (int32_t i = 0; i < ChainManager::MAX_PER_ID; i++) {
-            if (chain.effect_id[i] != -1) {
-                if (chain.update_count[i] != state->last_update_count[i]) {
-                    levels[i] = static_cast<double>(chain.level[i]);
-                    state->last_update_count[i] = chain.update_count[i];
-                    state->missed_count[i] = 0;
-                } else {
-                    if (state->missed_count[i] < INT32_MAX) state->missed_count[i]++;
-                    if (state->missed_count[i] >= 10) chain.effect_id[i] = -1;
-                    if (state->missed_count[i] <= 1) levels[i] = static_cast<double>(chain.level[i]);
-                    else levels[i] = 0.0;
-                }
-            } else {
-                levels[i] = 0.0;
-                state->missed_count[i] = 0;
-            }
-        }
-        sidechain_input = *std::ranges::max_element(levels);
-    }
-
-    double current_gate_env = state->gate_envelope;
-    double trigger_abs = sidechain_input;
-
-    alignas(32) float temp_gain[BLOCK_SIZE];
-
-    for (int32_t i = 0; i < total_samples; i += BLOCK_SIZE) {
-        int32_t block_count = std::min(BLOCK_SIZE, total_samples - i);
-        float* pL = bufL.data() + i;
-        float* pR = bufR.data() + i;
+    for (int32_t i = 0; i < total_samples; i += tool::kBlockSize) {
+        const int32_t block_count = std::min(tool::kBlockSize, total_samples - i);
 
         for (int32_t k = 0; k < block_count; ++k) {
             if (trigger_abs > current_gate_env)
@@ -118,42 +73,27 @@ bool func_proc_audio_chain_gate(FILTER_PROC_AUDIO* audio) {
             else
                 current_gate_env += gate_rel_coef * (trigger_abs - current_gate_env);
 
-            double env_db = (current_gate_env > 1.0e-6) ? 20.0 * std::log10(current_gate_env) : -120.0;
+            const double env_db = tool::EnvelopeToDb(current_gate_env);
             double gain_reduction_db = 0.0;
             if (env_db < gate_th_db) {
                 gain_reduction_db = (env_db - gate_th_db) * (gate_ratio - 1.0);
             }
-            double gate_gain = std::pow(10.0, gain_reduction_db / 20.0);
-            temp_gain[k] = static_cast<float>(gate_gain);
+            temp_gain[k] = static_cast<float>(tool::DbToLinear(gain_reduction_db));
         }
 
-        Avx2Utils::MultiplyBufferAVX2(pL, temp_gain, block_count);
-        Avx2Utils::MultiplyBufferAVX2(pR, temp_gain, block_count);
+        Avx2Utils::MultiplyBufferAVX2(io.L() + i, temp_gain, block_count);
+        Avx2Utils::MultiplyBufferAVX2(io.R() + i, temp_gain, block_count);
     }
 
-    {
-        std::lock_guard<std::mutex> lock(g_chain_state_mutex);
-        state->gate_envelope = current_gate_env;
-    }
-
-    if (channels >= 1) audio->set_sample_data(bufL.data(), 0);
-    if (channels >= 2) audio->set_sample_data(bufR.data(), 1);
-
+    state.gate_envelope = current_gate_env;
+    io.Commit();
     return true;
 }
 
+} // namespace
+
 void CleanupChainGateResources() {
-    g_chain_states.clear();
+    g_states.Clear();
 }
 
-FILTER_PLUGIN_TABLE filter_plugin_table_chain_gate = {
-    TYPE_AUDIO_FILTER_OBJECT,
-    gen_tool_name(TOOL_NAME),
-    eap2::label.c_str(),
-    gen_filter_info(TOOL_NAME),
-    filter_items_chain_gate.data(),
-    nullptr,
-    func_proc_audio_chain_gate,
-    nullptr,
-    nullptr
-};
+FILTER_PLUGIN_TABLE filter_plugin_table_chain_gate = tool::MakeAudioFilterTable(TOOL_NAME, filter_items_chain_gate, func_proc_audio_chain_gate);
