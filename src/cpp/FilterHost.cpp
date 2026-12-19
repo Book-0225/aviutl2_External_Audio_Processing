@@ -4,6 +4,7 @@
 #include "Eap2Config.h"
 #include "FilterItemHelper.h"
 #include "IAudioPluginHost.h"
+#include "ManualTempoCache.h"
 #include "MidiParser.h"
 #include "NotesManager.h"
 #include "ParamAssignPicker.h"
@@ -31,39 +32,90 @@ static std::mutex g_cleanup_mutex;
 static std::string g_legacy_id_to_clear;
 static std::string g_plugin_path_for_clear;
 
-struct DelayBuffer {
-    std::vector<float> bufferL;
-    std::vector<float> bufferR;
-    int32_t writePos = 0;
+class DelayLine {
+  public:
+    void Process(const float* inL, const float* inR, float* outL, float* outR, int32_t n, int32_t latency, int32_t headroom) {
+        if (n <= 0) return;
+        latency = std::max(latency, 0);
+        Reserve(static_cast<size_t>(latency) + static_cast<size_t>(std::max(n, headroom)));
+
+        const int32_t size = static_cast<int32_t>(m_l.size());
+        int32_t write = m_writePos;
+        Write(m_l, write, inL, n);
+        if (inR) {
+            int32_t writeR = m_writePos;
+            Write(m_r, writeR, inR, n);
+        }
+        m_writePos = write;
+
+        int32_t read = m_writePos - n - latency;
+        while (read < 0) read += size;
+        int32_t readL = read;
+        Read(m_l, readL, outL, n);
+        if (inR && outR) {
+            int32_t readR = read;
+            Read(m_r, readR, outR, n);
+        }
+    }
+
+    [[nodiscard]] size_t Capacity() const noexcept { return m_l.size(); }
+
+    void Clear() noexcept {
+        m_l.clear();
+        m_r.clear();
+        m_writePos = 0;
+    }
+
+  private:
+    void Reserve(size_t required) {
+        if (m_l.size() >= required) return;
+        const size_t oldSize = m_l.size();
+        Grow(m_l, required);
+        Grow(m_r, required);
+        m_writePos = static_cast<int32_t>(oldSize);
+    }
+
+    void Grow(std::vector<float>& buf, size_t newSize) const {
+        std::vector<float> next(newSize, 0.0f);
+        const size_t oldSize = buf.size();
+        if (oldSize > 0) {
+            const size_t pos = std::min(static_cast<size_t>(m_writePos), oldSize);
+            std::copy(buf.begin() + static_cast<std::ptrdiff_t>(pos), buf.end(), next.begin());
+            std::copy(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(pos), next.begin() + static_cast<std::ptrdiff_t>(oldSize - pos));
+        }
+        buf = std::move(next);
+    }
+
+    static void Write(std::vector<float>& buf, int32_t& pos, const float* src, int32_t count) {
+        const int32_t size = static_cast<int32_t>(buf.size());
+        while (count > 0) {
+            const int32_t chunk = std::min(count, size - pos);
+            std::memcpy(buf.data() + pos, src, static_cast<size_t>(chunk) * sizeof(float));
+            pos += chunk;
+            if (pos >= size) pos = 0;
+            src += chunk;
+            count -= chunk;
+        }
+    }
+
+    static void Read(const std::vector<float>& buf, int32_t& pos, float* dst, int32_t count) {
+        const int32_t size = static_cast<int32_t>(buf.size());
+        while (count > 0) {
+            const int32_t chunk = std::min(count, size - pos);
+            std::memcpy(dst, buf.data() + pos, static_cast<size_t>(chunk) * sizeof(float));
+            pos += chunk;
+            if (pos >= size) pos = 0;
+            dst += chunk;
+            count -= chunk;
+        }
+    }
+
+    std::vector<float> m_l;
+    std::vector<float> m_r;
+    int32_t m_writePos = 0;
 };
 
-static std::unordered_map<std::string, DelayBuffer> g_delay_buffers;
-
-static inline void CircularBufferWrite(std::vector<float>& buf, int32_t& pos, const float* src, int32_t count) {
-    const int32_t bufSize = std::ssize(buf);
-    if (bufSize <= 0 || count <= 0) return;
-    while (count > 0) {
-        int32_t chunk = std::min(count, bufSize - pos);
-        std::memcpy(buf.data() + pos, src, static_cast<size_t>(chunk) * sizeof(float));
-        pos += chunk;
-        if (pos >= bufSize) pos = 0;
-        src += chunk;
-        count -= chunk;
-    }
-}
-
-static inline void CircularBufferRead(const std::vector<float>& buf, int32_t& pos, float* dst, int32_t count) {
-    const int32_t bufSize = std::ssize(buf);
-    if (bufSize <= 0 || count <= 0) return;
-    while (count > 0) {
-        int32_t chunk = std::min(count, bufSize - pos);
-        std::memcpy(dst, buf.data() + pos, static_cast<size_t>(chunk) * sizeof(float));
-        pos += chunk;
-        if (pos >= bufSize) pos = 0;
-        dst += chunk;
-        count -= chunk;
-    }
-}
+static std::unordered_map<std::string, DelayLine> g_delay_buffers;
 
 static std::mutex g_delay_buffers_mutex;
 
@@ -71,6 +123,7 @@ struct MidiState {
     std::filesystem::path prev_path;
     MidiParser parser;
     std::map<uint8_t, int64_t> last_active_note_owners;
+    ManualTempoCache manual_tempo;
 };
 
 static std::unordered_map<std::string, MidiState> g_midi_state;
@@ -681,7 +734,7 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
     thread_local std::vector<float> inR;
     thread_local std::vector<float> outL;
     thread_local std::vector<float> outR;
-    if (inL.size() < total_samples) {
+    if (std::ssize(inL) < total_samples) {
         inL.resize(total_samples);
         outL.resize(total_samples);
         inR.resize(total_samples);
@@ -782,7 +835,7 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
         std::vector<BPM_INFO> aviutl_bpm_list;
         std::vector<AviUtl_Tempo_Segment> aviutl_segments;
         double aviutl_tick_at_zero = 0.0;
-        std::vector<AviUtl_Tempo_Segment> manual_segments;
+        std::span<const AviUtl_Tempo_Segment> manual_segments;
         OBJECT_HANDLE self_obj = audio->edit ? audio->edit->find_object(audio->object->layer, audio->object->frame_s) : nullptr;
         double frames_per_sec = (audio->scene->scale > 0)
                                     ? static_cast<double>(audio->scene->rate) / audio->scene->scale
@@ -813,24 +866,11 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
                 end_time_sec += static_cast<double>(host->GetLatencySamples()) / audio->scene->sample_rate;
             double frame_len = 1.0 / frames_per_sec;
             double max_time_sec = std::max(0.0, std::min(end_time_sec + frame_len, time_total));
-            int32_t segment_count = static_cast<int32_t>(std::ceil(max_time_sec * frames_per_sec)) + 1;
-            segment_count = std::max(1, segment_count);
-            manual_segments.reserve(segment_count);
-
-            double cum_tick = 0.0;
-            double prev_time = 0.0;
-            double prev_bpm = get_track_value_at(L"BPM", 0.0, track_bpm.value);
-            if (prev_bpm < 0.1) prev_bpm = 0.1;
-            manual_segments.push_back({ 0.0, 0.0, prev_bpm * ms.parser.GetTPQN() / 60.0 });
-
-            for (int32_t i = 1; i < segment_count; ++i) {
-                double t = std::min(i * frame_len, max_time_sec);
-                cum_tick += (t - prev_time) * manual_segments.back().ticks_per_sec;
-                double bpm_at_t = get_track_value_at(L"BPM", t, track_bpm.value);
-                if (bpm_at_t < 0.1) bpm_at_t = 0.1;
-                manual_segments.push_back({ t, cum_tick, bpm_at_t * ms.parser.GetTPQN() / 60.0 });
-                prev_time = t;
-            }
+            const ManualTempoCache::Key tempo_key{
+                frames_per_sec, time_total, track_bpm.value, static_cast<int32_t>(ms.parser.GetTPQN()),
+                static_cast<int64_t>(audio->object->frame_s), (is_object ? 1 : 0) | (static_cast<int32_t>(audio->object->layer) << 1)
+            };
+            manual_segments = ms.manual_tempo.Build(tempo_key, max_time_sec, [&](double t) { return get_track_value_at(L"BPM", t, track_bpm.value); });
         }
 
         auto get_bpm_and_signature_at = [&](double time_sec, double& out_bpm, int32_t& out_num, int32_t& out_denom) {
@@ -1037,44 +1077,16 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
 
     float* dryL = inL.data();
     float* dryR = inR.data();
-    std::vector<float> delayedL, delayedR;
+    thread_local std::vector<float> delayedL;
+    thread_local std::vector<float> delayedR;
 
     if (latency > 0) {
-        DelayBuffer* db = nullptr;
+        if (std::ssize(delayedL) < total_samples) delayedL.resize(total_samples);
+        if (channels >= 2 && std::ssize(delayedR) < total_samples) delayedR.resize(total_samples);
         {
             std::lock_guard<std::mutex> lock(g_delay_buffers_mutex);
-            db = &g_delay_buffers[instance_id];
+            g_delay_buffers[instance_id].Process(inL.data(), channels >= 2 ? inR.data() : nullptr, delayedL.data(), delayedR.data(), total_samples, latency, MAX_BLOCK_SIZE * 2);
         }
-
-        int32_t reqSize = latency + MAX_BLOCK_SIZE * 2;
-        if (db->bufferL.size() < reqSize) {
-            db->bufferL.resize(reqSize, 0.0f);
-            db->bufferR.resize(reqSize, 0.0f);
-        }
-
-        int32_t writeP = db->writePos;
-        int32_t bufSize = std::ssize(db->bufferL);
-
-        CircularBufferWrite(db->bufferL, writeP, inL.data(), total_samples);
-        if (channels >= 2) {
-            int32_t writeP_R = db->writePos;
-            CircularBufferWrite(db->bufferR, writeP_R, inR.data(), total_samples);
-        }
-        db->writePos = writeP;
-
-        int32_t readP = db->writePos - total_samples - latency;
-        while (readP < 0) readP += bufSize;
-
-        delayedL.resize(total_samples);
-        if (channels >= 2) delayedR.resize(total_samples);
-
-        CircularBufferRead(db->bufferL, readP, delayedL.data(), total_samples);
-        if (channels >= 2) {
-            int32_t readP_R = db->writePos - total_samples - latency;
-            while (readP_R < 0) readP_R += bufSize;
-            CircularBufferRead(db->bufferR, readP_R, delayedR.data(), total_samples);
-        }
-
         dryL = delayedL.data();
         if (channels >= 2) dryR = delayedR.data();
     }
