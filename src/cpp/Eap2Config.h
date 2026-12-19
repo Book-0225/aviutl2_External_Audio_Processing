@@ -189,9 +189,8 @@ struct BreakingChangeEntry {
     std::wstring_view message;
 };
 
-inline constexpr std::array kBreakingChanges = std::to_array<BreakingChangeEntry>({
-    { L"0.0.37"_ver, L"VST関連の機能を多数変更\nパラメータリストの廃止\nGUIの表示非表示をボタンに変更\nパラメータ紐づけ設定の大幅変更\n全体適用チェックボックスの廃止" },
-});
+inline constexpr std::array kBreakingChanges = std::to_array<BreakingChangeEntry>({ { L"0.0.37"_ver, L"VST関連の機能を多数変更\nパラメータリストの廃止\nGUIの表示非表示をボタンに変更\nパラメータ紐づけ設定の大幅変更\n全体適用チェックボックスの廃止" },
+                                                                                    { L"0.0.41"_ver, L"スペクトルゲートの本実装による挙動の変化" } });
 static_assert(std::ranges::is_sorted(kBreakingChanges, {}, &BreakingChangeEntry::version), "kBreakingChanges は version の昇順で並べること");
 
 [[nodiscard]] inline std::span<const BreakingChangeEntry> GetBreakingChanges() noexcept {
