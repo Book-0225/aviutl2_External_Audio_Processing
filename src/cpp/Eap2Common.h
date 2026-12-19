@@ -5,6 +5,7 @@
 #include <cstdint>
 // clang-format on
 #include "Eap2Info.h"
+#include "StringUtils.h"
 #include "cache2.h"
 #include "config2.h"
 #include "filter2.h"
@@ -17,31 +18,29 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <regex>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <unordered_set>
 #include <vector>
 
-inline constexpr std::wstring& cached_regex_replace(std::wstring_view src, std::wstring_view pattern, std::wstring_view replacement) {
-    using Key = std::tuple<std::wstring, std::wstring, std::wstring>;
+namespace eap2::detail {
+
+inline const wchar_t* Intern(std::wstring s) {
     static std::mutex mtx;
-    static std::map<Key, std::wstring> cache;
-    Key key{ std::wstring(src), std::wstring(pattern), std::wstring(replacement) };
+    static std::unordered_set<std::wstring> pool;
     std::lock_guard lock(mtx);
-    if (auto it = cache.find(key); it != cache.end())
-        return it->second;
-    std::wstring out = std::regex_replace(std::wstring(src), std::wregex(std::wstring(pattern)), std::wstring(replacement));
-    return cache.emplace(std::move(key), std::move(out)).first->second;
+    return pool.insert(std::move(s)).first->c_str();
 }
 
+} // namespace eap2::detail
+
 inline const wchar_t* gen_tool_name(std::wstring_view name) {
-    return cached_regex_replace(eap2::tool_name, eap2::regex_tool_name, name).c_str();
+    return eap2::detail::Intern(StringUtils::ReplaceAll(eap2::tool_name.view(), eap2::regex_tool_name.view(), name));
 }
 
 inline const wchar_t* gen_filter_info(std::wstring_view name) {
-    return cached_regex_replace(eap2::filter_info, eap2::regex_info_name, name).c_str();
+    return eap2::detail::Intern(StringUtils::ReplaceAll(eap2::filter_info.view(), eap2::regex_info_name.view(), name));
 }
 
 extern HINSTANCE g_hinstance;
@@ -59,40 +58,37 @@ enum LOG_TYPE : uint8_t {
     LOG_ERROR
 };
 
-inline constexpr void DbgPrint(const std::wstring& message, std::optional<LOG_TYPE> log_type = std::nullopt) {
-#ifdef _DEBUG
-    std::wstring debug_string_type = L"";
-    switch (log_type.value_or(LOG_INFO)) {
+[[nodiscard]] constexpr std::wstring_view LogTypeLabel(LOG_TYPE type) noexcept {
+    switch (type) {
         case LOG_NONE:
-            debug_string_type = L"[Log] ";
-            break;
+            return L"[Log] ";
         case LOG_VERBOSE:
-            debug_string_type = L"[Verbose] ";
-            break;
-        case LOG_INFO:
-            debug_string_type = L"[Info] ";
-            break;
+            return L"[Verbose] ";
         case LOG_WARN:
-            debug_string_type = L"[Warn] ";
-            break;
+            return L"[Warn] ";
         case LOG_ERROR:
-            debug_string_type = L"[Error] ";
-            break;
+            return L"[Error] ";
+        case LOG_INFO:
         default:
-            debug_string_type = L"[Info] ";
-            break;
+            return L"[Info] ";
     }
-    OutputDebugString((L"[External Audio Processing 2] " + debug_string_type + message).c_str());
+}
+
+inline void DbgPrint(const std::wstring& message, std::optional<LOG_TYPE> log_type = std::nullopt) {
+    const LOG_TYPE type = log_type.value_or(LOG_INFO);
+#ifdef _DEBUG
+    std::wstring debug_string = L"[External Audio Processing 2] ";
+    debug_string += LogTypeLabel(type);
+    debug_string += message;
+    OutputDebugStringW(debug_string.c_str());
 #endif
-    switch (log_type.value_or(LOG_INFO)) {
+    if (!g_log_handle) return;
+    switch (type) {
         case LOG_NONE:
             g_log_handle->log(g_log_handle, message.c_str());
             break;
         case LOG_VERBOSE:
             g_log_handle->verbose(g_log_handle, message.c_str());
-            break;
-        case LOG_INFO:
-            g_log_handle->info(g_log_handle, message.c_str());
             break;
         case LOG_WARN:
             g_log_handle->warn(g_log_handle, message.c_str());
@@ -100,13 +96,14 @@ inline constexpr void DbgPrint(const std::wstring& message, std::optional<LOG_TY
         case LOG_ERROR:
             g_log_handle->error(g_log_handle, message.c_str());
             break;
+        case LOG_INFO:
         default:
             g_log_handle->info(g_log_handle, message.c_str());
             break;
     }
 }
 
-inline constexpr bool DbgMessage(const std::wstring& lpText, std::optional<LOG_TYPE> log_type = std::nullopt) {
+inline bool DbgMessage(const std::wstring& lpText, std::optional<LOG_TYPE> log_type = std::nullopt) {
     std::wstring lpCaption = L"EAP2";
     UINT uType = MB_OK;
     LOG_TYPE type = log_type.value_or(LOG_INFO);
@@ -150,22 +147,28 @@ inline LPCWSTR TrTextPersist(LPCWSTR text) {
     return pool.emplace(translated ? translated : text).first->c_str();
 }
 
-inline constexpr Version parseVersion(std::wstring_view v) {
-    try {
-        return ParseVersionStrict(v);
-    } catch (...) {
-        DbgPrint(TrText(L"バージョンの解析に失敗しました。"), LOG_ERROR);
-        return Version{};
-    }
+inline Version parseVersion(std::wstring_view v) {
+    if (const auto parsed = TryParseVersion(v))
+        return *parsed;
+    DbgPrint(TrText(L"バージョンの解析に失敗しました。"), LOG_ERROR);
+    return Version{};
 }
 
 inline std::filesystem::path GetDllPath() {
     HMODULE hModule = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&GetDllPath), &hModule);
-    wchar_t path[MAX_PATH];
-    GetModuleFileNameW(hModule, path, MAX_PATH);
-    std::filesystem::path dllPath(path);
-    return dllPath;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&GetDllPath), &hModule))
+        return {};
+
+    std::wstring buf(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD len = GetModuleFileNameW(hModule, buf.data(), static_cast<DWORD>(buf.size()));
+        if (len == 0) return {};
+        if (len < buf.size()) {
+            buf.resize(len);
+            return std::filesystem::path(std::move(buf));
+        }
+        buf.resize(buf.size() * 2);
+    }
 }
 
 static constexpr auto TYPE_AUDIO_FILTER_OBJECT = FILTER_PLUGIN_TABLE::FLAG_AUDIO | FILTER_PLUGIN_TABLE::FLAG_FILTER;
