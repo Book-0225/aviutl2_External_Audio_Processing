@@ -80,10 +80,6 @@ bool func_proc_audio_spectral_gate(FILTER_PROC_AUDIO* audio) {
         st.Init();
     }
 
-    const int64_t idx = static_cast<int64_t>(audio->object->sample_index);
-    if (st.last_sample_index >= 0 && idx != st.last_sample_index) st.Init();
-    st.last_sample_index = idx + total_samples;
-
     tool::StereoIO io(audio, tool::StereoIO::Mono::Leave);
     const int32_t channels = io.channels();
     const bool stereo = channels >= 2;
