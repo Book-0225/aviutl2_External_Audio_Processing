@@ -123,3 +123,8 @@ v0.0.28で修正しました。
 ## beta41にて追加されたプレビュー再生の速度変更機能で速度を上げると正常に動作しない問題
 
 出力時一部プラグインが正しく動作しない問題と同じ原因のため再生速度を上げずに再生することをおすすめします。
+
+## enhanced_tracks.aux2との相性問題
+
+HostのParam項目にNanashi.様の[enhanced_tracks.aux2](https://github.com/sevenc-nanashi/enhanced_tracks.aux2)を適用すると  
+クラッシュ等の不具合が発生する場合があります。
