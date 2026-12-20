@@ -48,7 +48,7 @@ jobs:
                   }
 
             - name: Setup cargo-binstall
-              uses: cargo-bins/cargo-binstall@v1.29.0
+              uses: cargo-bins/cargo-binstall@v1.30.0
 
             - name: Get aviutl2-cli
               shell: pwsh
@@ -91,7 +91,7 @@ jobs:
 
             - name: Create Release
               if: ${{ !inputs.dry_run }}
-              uses: softprops/action-gh-release@v3.0.5
+              uses: softprops/action-gh-release@v3.1.0
               with:
                   tag_name: v${{ steps.version.outputs.version }}
                   name: v${{ steps.version.outputs.version }}
