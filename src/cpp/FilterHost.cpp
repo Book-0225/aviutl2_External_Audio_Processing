@@ -761,7 +761,7 @@ bool func_proc_audio_host_common(FILTER_PROC_AUDIO* audio, bool is_object) {
         return true;
     }
 
-    int64_t current_pos = std::llround(audio->object->sample_index);
+    int64_t current_pos = audio->object->sample_index;
     double bpm = 120.0;
     int32_t sync_bpm = select_bpm_sync.value;
     bool processed_by_host = false;
