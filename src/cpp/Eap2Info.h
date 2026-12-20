@@ -193,6 +193,6 @@ inline constexpr auto filter_name_media = filter_name + L" (Media)"_fs;
 inline constexpr auto tool_name = filter_name + L" "_fs + regex_tool_name;
 inline constexpr auto filter_info = filter_name + L" "_fs + regex_info_name + L" "_fs + plugin_version + debug_prefix + L" by "_fs + plugin_author;
 inline constexpr auto plugin_info = filter_name_short + L" Info: "_fs + vst_attribution;
-inline constexpr int32_t minimum_version = 2012200;
+inline constexpr int32_t minimum_version = 2012300;
 inline constexpr wchar_t EAP2_MW_CLASS[] = L"EAP2_MessageWindowClass";
 } // namespace eap2
