@@ -1,6 +1,5 @@
-﻿#pragma once
-#include "Eap2Common.h"
-#include "Eap2Config.h"
+#pragma once
+#include "Eap2Common.h" // IWYU pragma: keep
 
 struct VolumeFixProposal {
     bool valid = false;
@@ -17,7 +16,9 @@ struct VolumeFixProposal {
     double user_gain_db = 0.0;
 
     double predicted_integrated() const { return measured_integrated + user_gain_db; }
+
     double predicted_peak() const { return measured_peak + user_gain_db; }
+
     bool exceeds_ceiling() const { return measured_peak > -99.0 && predicted_peak() > peak_ceiling; }
 };
 
@@ -33,12 +34,15 @@ class VolumeFixPanel {
     void set_proposal(const VolumeFixProposal& prop);
 
     bool visible() const { return m_visible; }
+
     int32_t height() const { return m_visible ? kPanelHeight : 0; }
 
     void paint_and_layout(HDC mdc, const RECT& area);
 
     HWND apply_button() const { return m_btn_apply; }
+
     HWND reset_button() const { return m_btn_reset; }
+
     HWND gain_edit() const { return m_edit_gain; }
 
     VolumeFixProposal current_proposal_with_edit() const;

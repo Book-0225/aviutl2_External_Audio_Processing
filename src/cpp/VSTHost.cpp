@@ -1,8 +1,9 @@
-﻿#include "VstHost.h"
+#include "VstHost.h"
 
 #include "Avx2Utils.h"
 #include "Eap2Common.h"
 #include "Eap2Config.h"
+#include "HostCommon.h"
 #include "StringUtils.h"
 #include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
@@ -22,7 +23,6 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -80,14 +80,17 @@ bool ReadStateChunk(MemoryStream& stream, int64_t chunkSize, std::vector<BYTE>& 
 
 } // namespace
 
-class WindowController : public IPlugFrame {
+class WindowController final : public IPlugFrame {
   public:
     WindowController(IPlugView* view, HWND parent)
         : plugView(view), parentWindow(parent), m_refCount(1) {}
+
     ~WindowController() {}
+
     void connect() {
         if (plugView) plugView->setFrame(this);
     }
+
     void disconnect() {
         if (plugView) plugView->setFrame(nullptr);
     }
@@ -101,7 +104,9 @@ class WindowController : public IPlugFrame {
         *obj = nullptr;
         return kNoInterface;
     }
+
     uint32_t PLUGIN_API addRef() override { return ++m_refCount; }
+
     uint32_t PLUGIN_API release() override {
         if (--m_refCount == 0) {
             delete this;
@@ -109,6 +114,7 @@ class WindowController : public IPlugFrame {
         }
         return m_refCount;
     }
+
     tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* newSize) override {
         if (view == plugView && newSize && parentWindow) {
             RECT rc = { 0, 0, static_cast<long>(newSize->right - newSize->left), static_cast<long>(newSize->bottom - newSize->top) };
@@ -127,23 +133,30 @@ class WindowController : public IPlugFrame {
     std::atomic<uint32_t> m_refCount{ 1 };
 };
 
-class HostComponentHandler : public IComponentHandler {
+class HostComponentHandler final : public IComponentHandler {
   public:
     std::atomic<int32_t> lastTouchedParamID{ -1 };
+
     tresult PLUGIN_API beginEdit(ParamID tag) override { return kResultOk; }
+
     tresult PLUGIN_API performEdit(ParamID tag, ParamValue valueNormalized) override {
         lastTouchedParamID.store(static_cast<int32_t>(tag));
         return kResultOk;
     }
+
     tresult PLUGIN_API endEdit(ParamID tag) override { return kResultOk; }
+
     tresult PLUGIN_API restartComponent(int32_t flags) override { return kResultOk; }
+
     tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override {
         QUERY_INTERFACE(iid, obj, IComponentHandler::iid, IComponentHandler)
         QUERY_INTERFACE(iid, obj, FUnknown::iid, FUnknown)
         *obj = nullptr;
         return kNoInterface;
     }
+
     uint32_t PLUGIN_API addRef() override { return ++refCount; }
+
     uint32_t PLUGIN_API release() override {
         if (--refCount == 0) {
             delete this;
@@ -184,15 +197,18 @@ static tresult SafeProcessCall(IAudioProcessor* processor, ProcessData& data) {
 
 class EventList : public IEventList {
   public:
-    EventList() {}
+    EventList() { events.reserve(512); }
+
     virtual ~EventList() {}
 
     int32_t PLUGIN_API getEventCount() override { return std::ssize(events); }
+
     tresult PLUGIN_API getEvent(int32_t index, Event& e) override {
         if (index < 0 || index >= std::ssize(events)) return kResultFalse;
         e = events[index];
         return kResultOk;
     }
+
     tresult PLUGIN_API addEvent(Event& e) override {
         events.push_back(e);
         return kResultOk;
@@ -207,29 +223,65 @@ class EventList : public IEventList {
         *obj = nullptr;
         return kNoInterface;
     }
+
     uint32_t PLUGIN_API addRef() override { return 1; }
+
     uint32_t PLUGIN_API release() override { return 1; }
 
     void clear() { events.clear(); }
+
+    void reserve(size_t n) { events.reserve(n); }
 
   private:
     std::vector<Event> events;
 };
 
+namespace {
+void FillProcessContext(ProcessContext& ctx, double sampleRate, int64_t sampleIndex, double bpm, int32_t tsNum, int32_t tsDenom) {
+    const host::Transport t = host::MakeTransport(sampleRate, sampleIndex, bpm, tsNum, tsDenom);
+    ctx.state = ProcessContext::kPlaying | ProcessContext::kSystemTimeValid;
+    ctx.sampleRate = sampleRate;
+    ctx.projectTimeSamples = sampleIndex;
+    if (t.tempoValid) {
+        ctx.state |= ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid;
+        ctx.tempo = t.tempo;
+        ctx.projectTimeMusic = t.projectTimeMusic;
+    }
+    if (t.timeSigValid) {
+        ctx.state |= ProcessContext::kTimeSigValid;
+        ctx.timeSigNumerator = t.timeSigNumerator;
+        ctx.timeSigDenominator = t.timeSigDenominator;
+    }
+    if (t.barValid) {
+        ctx.state |= ProcessContext::kBarPositionValid | ProcessContext::kCycleValid;
+        ctx.barPositionMusic = t.barPositionMusic;
+        ctx.cycleStartMusic = t.cycleStartMusic;
+        ctx.cycleEndMusic = t.cycleEndMusic;
+    }
+    ctx.systemTime = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
 struct VstHost::Impl {
     std::vector<float> dummyBuffer;
+    std::vector<float> discardBuffer;
+
     Impl(HINSTANCE hInst)
         : hInstance(hInst), isReady(false) {
         dummyBuffer.assign(4096, 0.0f);
+        discardBuffer.assign(4096, 0.0f);
     }
+
     ~Impl() { ReleasePlugin(); }
 
     static std::vector<IAudioPluginHost::SubPluginInfo> EnumerateSubPlugins(const std::filesystem::path& path);
     bool LoadPlugin(const std::filesystem::path& path, double sampleRate, int32_t blockSize, const std::string& subPluginId);
+
     std::string GetLoadedSubPluginId() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return currentSubPluginId;
     }
+
     void ProcessAudio(const float* inL, const float* inR, float* outL, float* outR, int32_t numSamples, int32_t numChannels, int64_t currentSampleIndex, double bpm, int32_t tsNum, int32_t tsDenom, const std::vector<MidiEvent>& midiEvents);
     void Reset(int64_t currentSampleIndex, double bpm, int32_t timeSigNum, int32_t timeSigDenom);
     void ShowGui();
@@ -237,14 +289,17 @@ struct VstHost::Impl {
     std::string GetState();
     bool SetState(const std::string& state_b64);
     void ReleasePlugin();
+
     bool IsGuiVisible() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return guiWindow && IsWindow(guiWindow);
     }
+
     double GetSampleRate() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return currentSampleRate;
     }
+
     std::filesystem::path GetPluginPath() const {
         std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         return currentPluginPath;
@@ -277,14 +332,11 @@ struct VstHost::Impl {
         return true;
     }
 
-    struct PendingParamChange {
-        ParamID id;
-        ParamValue value;
-    };
-    std::vector<PendingParamChange> paramQueue;
+    host::LatestParamQueue<ParamID, ParamValue> paramQueue;
     std::mutex paramQueueMutex;
 
     int32_t GetLastTouchedParamID() {
+        std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
         if (componentHandler)
             return componentHandler->lastTouchedParamID.exchange(-1);
         return -1;
@@ -334,7 +386,7 @@ struct VstHost::Impl {
         }
 
         std::lock_guard<std::mutex> lock(paramQueueMutex);
-        paramQueue.push_back({ paramId, static_cast<ParamValue>(value) });
+        paramQueue.Push(paramId, static_cast<ParamValue>(value));
     }
 
     float* GetDummyBuffer(int32_t requiredSize) {
@@ -344,26 +396,34 @@ struct VstHost::Impl {
         return dummyBuffer.data();
     }
 
+    float* GetDiscardBuffer(int32_t requiredSize) {
+        if (discardBuffer.size() < static_cast<size_t>(requiredSize)) {
+            discardBuffer.assign(requiredSize + 1024, 0.0f);
+        }
+        return discardBuffer.data();
+    }
+
     std::mutex outputParamMutex;
-    std::vector<std::pair<ParamID, ParamValue>> outputParamQueue;
+    host::LatestParamQueue<ParamID, ParamValue> outputParamQueue;
 
     void ProcessGuiUpdates() {
         std::lock_guard<std::recursive_mutex> lifecycleLock(lifecycleMutex);
         if (!controller) return;
-        std::vector<std::pair<ParamID, ParamValue>> updates;
+        std::vector<host::LatestParamQueue<ParamID, ParamValue>::Entry> updates;
         {
             std::lock_guard<std::mutex> lock(outputParamMutex);
-            if (outputParamQueue.empty()) return;
-            updates.swap(outputParamQueue);
+            if (outputParamQueue.Empty()) return;
+            updates = outputParamQueue.Entries();
+            outputParamQueue.Clear();
         }
         for (const auto& update : updates) {
-            controller->setParamNormalized(update.first, update.second);
+            controller->setParamNormalized(update.id, update.value);
         }
     }
 
     HINSTANCE hInstance = nullptr;
     Module::Ptr module;
-    PlugProvider* provider = nullptr;
+    IPtr<PlugProvider> provider;
     IComponent* component = nullptr;
     IEditController* controller = nullptr;
     IAudioProcessor* processor = nullptr;
@@ -385,7 +445,7 @@ struct VstHost::Impl {
     std::mutex paramMutex;
     std::mutex processorUpdateMutex;
     std::vector<std::pair<ParamID, ParamValue>> pendingParamChanges;
-    std::set<int32_t> activeNotes;
+    host::ActiveNoteSet activeNotes;
     std::mutex activeNotesMutex;
     EventList eventList;
     std::atomic<bool> pendingStopNotes{ false };
@@ -429,6 +489,7 @@ struct VstHost::Impl {
         inPtrsCache.clear();
         outPtrsCache.clear();
     }
+
     void RequestStopAllNotes() {
         pendingStopNotes = true;
     }
@@ -472,8 +533,7 @@ std::vector<IAudioPluginHost::SubPluginInfo> VstHost::Impl::EnumerateSubPlugins(
 
     int32_t numClasses = rawFactory->countClasses();
     for (int32_t i = 0; i < numClasses; ++i) {
-        Steinberg::PClassInfo ci;
-        memset(&ci, 0, sizeof(Steinberg::PClassInfo));
+        Steinberg::PClassInfo ci{};
         if (rawFactory->getClassInfo(i, &ci) != Steinberg::kResultOk) continue;
 
         std::string cid_str;
@@ -487,7 +547,7 @@ std::vector<IAudioPluginHost::SubPluginInfo> VstHost::Impl::EnumerateSubPlugins(
 
         VST3::Hosting::ClassInfo hostClassInfo(ci);
         if (IsHostablePluginClass(hostClassInfo))
-            candidates.push_back({ cid_str, hostClassInfo.name() });
+            candidates.push_back({ cid_str, hostClassInfo.name(), {} });
     }
     return candidates;
 }
@@ -499,7 +559,10 @@ bool VstHost::Impl::LoadPlugin(const std::filesystem::path& path, double sampleR
     currentPluginPath = path;
     std::string error;
     module = Module::create(path.string(), error);
-    if (!module) return false;
+    if (!module) {
+        ReleasePlugin();
+        return false;
+    }
 
     auto& factory = module->getFactory();
     auto rawFactory = factory.get();
@@ -509,8 +572,7 @@ bool VstHost::Impl::LoadPlugin(const std::filesystem::path& path, double sampleR
 
     int32_t numClasses = rawFactory->countClasses();
     for (int32_t i = 0; i < numClasses; ++i) {
-        Steinberg::PClassInfo ci;
-        memset(&ci, 0, sizeof(Steinberg::PClassInfo));
+        Steinberg::PClassInfo ci{};
         if (rawFactory->getClassInfo(i, &ci) != Steinberg::kResultOk) continue;
         std::string cid_str;
         cid_str.reserve(32);
@@ -531,17 +593,12 @@ bool VstHost::Impl::LoadPlugin(const std::filesystem::path& path, double sampleR
         }
     }
     if (!found) {
-        module.reset();
+        ReleasePlugin();
         return false;
     }
 
     currentSubPluginId = safeFoundId;
-    provider = new PlugProvider(factory, target, true);
-    if (!provider) {
-        DbgPrint(L"[DEBUG] LoadPlugin Error: PlugProvider creation failed.", LOG_VERBOSE);
-        module.reset();
-        return false;
-    }
+    provider = owned(new PlugProvider(factory, target, true));
 
     component = provider->getComponent();
     controller = provider->getController();
@@ -624,10 +681,7 @@ void VstHost::Impl::ReleasePlugin() {
         controller = nullptr;
     }
 
-    if (provider) {
-        delete provider;
-        provider = nullptr;
-    }
+    provider = nullptr;
 
     module.reset();
     currentPluginPath.clear();
@@ -638,8 +692,10 @@ void VstHost::Impl::ReleasePlugin() {
 void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL, float* outR, int32_t numSamples, int32_t numChannels, int64_t currentSampleIndex, double bpm, int32_t tsNum, int32_t tsDenom, const std::vector<MidiEvent>& midiEvents) {
     std::lock_guard<std::recursive_mutex> lifecycleLock(lifecycleMutex);
     if (!isReady || !processor || !component || numSamples <= 0 || numChannels <= 0) {
-        if (outL != inL) memcpy(outL, inL, numSamples * sizeof(float));
-        if (numChannels > 1 && outR != inR) memcpy(outR, inR, numSamples * sizeof(float));
+        if (numSamples > 0) {
+            if (inL && outL && outL != inL) memmove(outL, inL, static_cast<size_t>(numSamples) * sizeof(float));
+            if (numChannels > 1 && inR && outR && outR != inR) memmove(outR, inR, static_cast<size_t>(numSamples) * sizeof(float));
+        }
         return;
     }
 
@@ -647,8 +703,8 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
     ParameterChanges outParamChanges;
     {
         std::lock_guard<std::mutex> lock(paramQueueMutex);
-        if (!paramQueue.empty()) {
-            for (const auto& change : paramQueue) {
+        if (!paramQueue.Empty()) {
+            for (const auto& change : paramQueue.Entries()) {
                 int32_t index = 0;
                 IParamValueQueue* queue = inParamChanges.addParameterData(change.id, index);
                 if (queue) {
@@ -656,7 +712,7 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
                     queue->addPoint(0, change.value, pointIndex);
                 }
             }
-            paramQueue.clear();
+            paramQueue.Clear();
         }
     }
 
@@ -665,10 +721,7 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
     {
         std::lock_guard<std::mutex> lock(activeNotesMutex);
         if (pendingStopNotes.exchange(false)) {
-            for (int32_t noteKey : activeNotes) {
-                int32_t channel = (noteKey >> 8) & 0xFF;
-                int32_t pitch = noteKey & 0xFF;
-
+            activeNotes.ForEach([this](int32_t channel, int32_t pitch) {
                 Event e = {};
                 e.type = Event::kNoteOffEvent;
                 e.noteOff.channel = static_cast<int16_t>(channel);
@@ -677,14 +730,15 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
                 e.noteOff.noteId = -1;
                 e.sampleOffset = 0;
                 eventList.addEvent(e);
-            }
-            activeNotes.clear();
+            });
+            activeNotes.Clear();
         }
 
         for (const auto& me : midiEvents) {
+            if (me.data1 >= 128) continue;
             Event e = {};
             e.busIndex = 0;
-            e.sampleOffset = me.deltaFrames;
+            e.sampleOffset = host::ClampSampleOffset(me.deltaFrames, numSamples);
             e.ppqPosition = 0;
             e.flags = 0;
 
@@ -697,7 +751,7 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
                 e.noteOn.noteId = -1;
                 eventList.addEvent(e);
 
-                activeNotes.insert((e.noteOn.channel << 8) | e.noteOn.pitch);
+                activeNotes.Add(e.noteOn.channel, e.noteOn.pitch);
             } else if ((me.status & 0xF0) == 0x80 || ((me.status & 0xF0) == 0x90 && me.data2 == 0)) {
                 e.type = Event::kNoteOffEvent;
                 e.noteOff.channel = me.status & 0x0F;
@@ -706,13 +760,14 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
                 e.noteOff.noteId = -1;
                 eventList.addEvent(e);
 
-                activeNotes.erase((e.noteOff.channel << 8) | e.noteOff.pitch);
+                activeNotes.Remove(e.noteOff.channel, e.noteOff.pitch);
             }
         }
     }
 
     float* silence = GetDummyBuffer(numSamples);
     Avx2Utils::FillBufferAVX2(silence, numSamples, 0.0f);
+    float* discard = GetDiscardBuffer(numSamples);
 
     ProcessData data{};
     data.numSamples = numSamples;
@@ -760,12 +815,12 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
                 if (i == 0) {
                     ptrs[0] = outL;
                     if (chCount > 1)
-                        ptrs[1] = (numChannels > 1) ? outR : silence;
+                        ptrs[1] = (numChannels > 1) ? outR : discard;
                     for (int32_t ch = 2; ch < chCount; ++ch)
-                        ptrs[ch] = silence;
+                        ptrs[ch] = discard;
                 } else {
                     for (int32_t ch = 0; ch < chCount; ++ch)
-                        ptrs[ch] = silence;
+                        ptrs[ch] = discard;
                 }
                 outBufsCache[i].channelBuffers32 = ptrs.data();
             }
@@ -775,34 +830,10 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
     }
 
     ProcessContext ctx{};
-    ctx.state = ProcessContext::kPlaying |
-                ProcessContext::kProjectTimeMusicValid |
-                ProcessContext::kTempoValid |
-                ProcessContext::kTimeSigValid |
-                ProcessContext::kBarPositionValid |
-                ProcessContext::kCycleValid |
-                ProcessContext::kSystemTimeValid;
-    ctx.sampleRate = currentSampleRate;
-    ctx.projectTimeSamples = currentSampleIndex;
-    ctx.tempo = bpm;
+    FillProcessContext(ctx, currentSampleRate, currentSampleIndex, bpm, tsNum, tsDenom);
     currentBpm = bpm;
-    ctx.timeSigNumerator = tsNum;
     currentTsNum = tsNum;
-    ctx.timeSigDenominator = tsDenom;
     currentTsDenom = tsDenom;
-    if (bpm > 0.0) {
-        double samplesPerBeat = (currentSampleRate * 60.0) / bpm;
-        double ppq = currentSampleIndex / samplesPerBeat;
-        ctx.projectTimeMusic = ppq;
-        if (tsNum > 0 && tsDenom > 0) {
-            double quarterNotesPerBar = tsNum * 4.0 / tsDenom;
-            int64_t currentBarIndex = static_cast<int64_t>(ppq / quarterNotesPerBar);
-            ctx.barPositionMusic = currentBarIndex * quarterNotesPerBar;
-            ctx.cycleStartMusic = ctx.barPositionMusic;
-            ctx.cycleEndMusic = ctx.barPositionMusic + quarterNotesPerBar;
-        }
-    }
-    ctx.systemTime = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     data.processContext = &ctx;
     tresult result = kResultFalse;
     result = SafeProcessCall(processor, data);
@@ -813,7 +844,7 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
             if (numChannels > 1) Avx2Utils::FillBufferAVX2(outR, numSamples, 0.0f);
             initialMute = false;
         } else {
-            int32_t numOutParams = outParamChanges.getParameterCount();
+            int32_t numOutParams = guiWindow ? outParamChanges.getParameterCount() : 0;
             if (numOutParams > 0) {
                 std::lock_guard<std::mutex> lock(outputParamMutex);
                 for (int32_t i = 0; i < numOutParams; ++i) {
@@ -823,7 +854,7 @@ void VstHost::Impl::ProcessAudio(const float* inL, const float* inR, float* outL
                         ParamValue value;
                         int32_t sampleOffset;
                         if (queue->getPoint(queue->getPointCount() - 1, sampleOffset, value) == kResultTrue) {
-                            outputParamQueue.push_back({ id, value });
+                            outputParamQueue.Push(id, value);
                         }
                     }
                 }
@@ -845,17 +876,17 @@ void VstHost::Impl::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSi
 
     {
         std::lock_guard<std::mutex> lock(paramQueueMutex);
-        paramQueue.clear();
+        paramQueue.Clear();
     }
 
     {
         std::lock_guard<std::mutex> lock(activeNotesMutex);
-        activeNotes.clear();
+        activeNotes.Clear();
     }
 
     {
         std::lock_guard<std::mutex> lock(outputParamMutex);
-        outputParamQueue.clear();
+        outputParamQueue.Clear();
     }
 
     if (!ApplyProcessingSetup(currentSampleRate, currentBlockSize, true)) {
@@ -867,6 +898,7 @@ void VstHost::Impl::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSi
     initialMute = true;
 
     EventList resetEventList;
+    resetEventList.reserve(16 * 128);
 
     for (int32_t channel = 0; channel < 16; ++channel) {
         for (int32_t pitch = 0; pitch < 128; ++pitch) {
@@ -885,6 +917,7 @@ void VstHost::Impl::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSi
     int32_t blockSize = currentBlockSize;
     float* silence = GetDummyBuffer(blockSize);
     Avx2Utils::FillBufferAVX2(silence, blockSize, 0.0f);
+    float* discard = GetDiscardBuffer(blockSize);
 
     int32_t numInputs = std::ssize(inBusChannelCounts);
     for (int32_t i = 0; i < numInputs; ++i) {
@@ -903,7 +936,7 @@ void VstHost::Impl::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSi
         outBufsCache[i].numChannels = chCount;
         outBufsCache[i].silenceFlags = 0;
         if (chCount > 0) {
-            for (int32_t ch = 0; ch < chCount; ++ch) outPtrsCache[i][ch] = silence;
+            for (int32_t ch = 0; ch < chCount; ++ch) outPtrsCache[i][ch] = discard;
             outBufsCache[i].channelBuffers32 = outPtrsCache[i].data();
         }
     }
@@ -927,31 +960,7 @@ void VstHost::Impl::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSi
         }
 
         ProcessContext ctx{};
-        ctx.state = ProcessContext::kPlaying |
-                    ProcessContext::kProjectTimeMusicValid |
-                    ProcessContext::kTempoValid |
-                    ProcessContext::kTimeSigValid |
-                    ProcessContext::kBarPositionValid |
-                    ProcessContext::kCycleValid |
-                    ProcessContext::kSystemTimeValid;
-        ctx.sampleRate = currentSampleRate;
-        ctx.projectTimeSamples = currentSampleIndex;
-        ctx.tempo = currentBpm;
-        ctx.timeSigNumerator = currentTsNum;
-        ctx.timeSigDenominator = currentTsDenom;
-        if (currentBpm > 0.0) {
-            double samplesPerBeat = (currentSampleRate * 60.0) / currentBpm;
-            double ppq = static_cast<double>(currentSampleIndex) / samplesPerBeat;
-            ctx.projectTimeMusic = ppq;
-            if (currentTsNum > 0 && currentTsDenom > 0) {
-                double quarterNotesPerBar = static_cast<double>(currentTsNum) * 4.0 / currentTsDenom;
-                int64_t currentBarIndex = static_cast<int64_t>(ppq / quarterNotesPerBar);
-                ctx.barPositionMusic = static_cast<double>(currentBarIndex) * quarterNotesPerBar;
-                ctx.cycleStartMusic = ctx.barPositionMusic;
-                ctx.cycleEndMusic = ctx.barPositionMusic + quarterNotesPerBar;
-            }
-        }
-        ctx.systemTime = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        FillProcessContext(ctx, currentSampleRate, currentSampleIndex, currentBpm, currentTsNum, currentTsDenom);
         data.processContext = &ctx;
         SafeProcessCall(processor, data);
     }
@@ -1173,6 +1182,7 @@ bool VstHost::Impl::SetState(const std::string& state_b64) {
 
 VstHost::VstHost(HINSTANCE hInstance)
     : m_impl(std::make_unique<Impl>(hInstance)) {}
+
 VstHost::~VstHost() = default;
 
 bool VstHost::LoadPlugin(const std::filesystem::path& path, double sampleRate, int32_t blockSize, const std::string& subPluginId) {
@@ -1202,27 +1212,35 @@ void VstHost::ProcessAudio(const float* inL, const float* inR, float* outL, floa
 void VstHost::Reset(int64_t currentSampleIndex, double bpm, int32_t timeSigNum, int32_t timeSigDenom) {
     m_impl->Reset(currentSampleIndex, bpm, timeSigNum, timeSigDenom);
 }
+
 void VstHost::ShowGui() {
     m_impl->ShowGui();
 }
+
 void VstHost::HideGui() {
     m_impl->HideGui();
 }
+
 std::string VstHost::GetState() {
     return m_impl->GetState();
 }
+
 bool VstHost::SetState(const std::string& state_b64) {
     return m_impl->SetState(state_b64);
 }
+
 void VstHost::Cleanup() {
     m_impl->ReleasePlugin();
 }
+
 bool VstHost::IsGuiVisible() const {
     return m_impl->IsGuiVisible();
 }
+
 std::filesystem::path VstHost::GetPluginPath() const {
     return m_impl->GetPluginPath();
 }
+
 void VstHost::SetParameter(uint32_t paramId, float value) {
     if (m_impl) {
         m_impl->SetParameter(paramId, value);

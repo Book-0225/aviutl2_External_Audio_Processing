@@ -1,4 +1,4 @@
-﻿#include "SubPluginPicker.h"
+#include "SubPluginPicker.h"
 
 #include "StringUtils.h"
 

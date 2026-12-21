@@ -1,0 +1,17 @@
+{
+    "name": "LLVM MinGW Development",
+    "build": {
+        "dockerfile": "Dockerfile"
+    },
+    "postCreateCommand": "bash /workspaces/aviutl2_External_Audio_Processing/.devcontainer/init-devcontainer.sh",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-vscode.cpptools",
+                "ms-vscode.cmake-tools",
+                "llvm-vs-code-extensions.vscode-clangd",
+                "ms-vscode.cpp-devtools"
+            ]
+        }
+    }
+}

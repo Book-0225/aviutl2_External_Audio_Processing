@@ -1,6 +1,8 @@
-﻿#pragma once
+#pragma once
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 struct RawMidiEvent {
@@ -30,14 +32,18 @@ struct TimeSignatureEvent {
 
 class MidiParser {
   public:
-    MidiParser();
-    ~MidiParser();
+    MidiParser() = default;
 
     bool Load(const std::filesystem::path& path);
+    bool LoadFromMemory(std::span<const uint8_t> bytes);
     void Clear();
+
     const std::vector<RawMidiEvent>& GetEvents() const { return m_events; }
+
     const std::vector<TempoEvent>& GetTempoEvents() const { return m_tempoEvents; }
+
     uint16_t GetTPQN() const { return m_tpqn; }
+
     int64_t GetTickAtTime(double time) const;
     double GetTimeAtTick(double tick) const;
     double GetBpmAtTime(double time) const;
@@ -50,11 +56,12 @@ class MidiParser {
         return 440.0f * std::pow(2.0f, (note - 69.0f) / 12.0f);
     }
 
-    static int32_t CombineBytes14(uint8_t lsb, uint8_t msb) {
-        return (msb << 7) | lsb;
+    [[nodiscard]] static constexpr int32_t CombineBytes14(uint8_t lsb, uint8_t msb) noexcept {
+        return ((msb & 0x7F) << 7) | (lsb & 0x7F);
     }
 
   private:
+    bool ParseTrack(std::span<const uint8_t> track);
     void BuildTempoMap();
 
     uint16_t m_tpqn = 480;

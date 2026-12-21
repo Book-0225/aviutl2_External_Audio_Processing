@@ -22,16 +22,9 @@ void WriteFile(const std::filesystem::path& path, const std::vector<char>& data)
     out.write(data.data(), static_cast<std::streamsize>(data.size()));
 }
 
-bool HasUtf8Bom(const std::vector<char>& data) {
-    return data.size() >= 3 &&
-           static_cast<unsigned char>(data[0]) == 0xEF &&
-           static_cast<unsigned char>(data[1]) == 0xBB &&
-           static_cast<unsigned char>(data[2]) == 0xBF;
-}
-
-std::vector<char> ConvertCp932ToUtf8Bom(const std::vector<char>& src) {
+std::vector<char> ConvertCp932ToUtf8(const std::vector<char>& src) {
     if (src.empty()) {
-        return { static_cast<char>(0xEF), static_cast<char>(0xBB), static_cast<char>(0xBF) };
+        return {};
     }
 
     int32_t wlen = MultiByteToWideChar(932, 0, src.data(), static_cast<int32_t>(src.size()), nullptr, 0);
@@ -39,19 +32,17 @@ std::vector<char> ConvertCp932ToUtf8Bom(const std::vector<char>& src) {
         throw std::runtime_error("MultiByteToWideChar failed");
     }
     std::wstring wide(static_cast<size_t>(wlen), L'\0');
-    MultiByteToWideChar(932, 0, src.data(), static_cast<int32_t>(src.size()), wide.data(), wlen);
-
+    if (MultiByteToWideChar(932, 0, src.data(), static_cast<int32_t>(src.size()), wide.data(), wlen) <= 0) {
+        throw std::runtime_error("MultiByteToWideChar failed");
+    }
     int32_t ulen = WideCharToMultiByte(CP_UTF8, 0, wide.data(), wlen, nullptr, 0, nullptr, nullptr);
-    if (ulen <= 0)
+    if (ulen <= 0) {
         throw std::runtime_error("WideCharToMultiByte failed");
-
-    std::vector<char> out;
-    out.reserve(static_cast<size_t>(ulen) + 3);
-    out.push_back(static_cast<char>(0xEF));
-    out.push_back(static_cast<char>(0xBB));
-    out.push_back(static_cast<char>(0xBF));
-    out.resize(3 + static_cast<size_t>(ulen));
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), wlen, out.data() + 3, ulen, nullptr, nullptr);
+    }
+    std::vector<char> out(static_cast<size_t>(ulen));
+    if (WideCharToMultiByte(CP_UTF8, 0, wide.data(), wlen, out.data(), ulen, nullptr, nullptr) <= 0) {
+        throw std::runtime_error("WideCharToMultiByte failed");
+    }
     return out;
 }
 
@@ -76,10 +67,7 @@ int32_t main(int32_t argc, char** argv) {
             if (entry.path().extension() != ".h") continue;
 
             std::vector<char> src = ReadFile(entry.path());
-            if (HasUtf8Bom(src))
-                continue;
-
-            std::vector<char> dst = ConvertCp932ToUtf8Bom(src);
+            std::vector<char> dst = ConvertCp932ToUtf8(src);
             WriteFile(entry.path(), dst);
             std::printf("  %s\n", entry.path().string().c_str());
             ++converted;

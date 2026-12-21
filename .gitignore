@@ -17,6 +17,13 @@ build/
 !THIRD_PARTY_LICENSES.md
 out/
 version.txt
-.clang-tidy
 *.ps1
 !scripts/*
+CMakeUserPresets.json
+.devcontainer/*
+!.devcontainer/devcontainer.json
+!.devcontainer/Dockerfile
+!.devcontainer/init-devcontainer.sh
+!.devcontainer/mingw64.cmake
+.cache
+aviutl2_sdk.zip*

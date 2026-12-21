@@ -1,5 +1,4 @@
-﻿#pragma once
-#include "Eap2Common.h"
+#pragma once
 #include "IAudioPluginHost.h"
 
 #include <array>

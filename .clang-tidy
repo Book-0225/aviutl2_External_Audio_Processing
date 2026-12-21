@@ -1,0 +1,23 @@
+Checks: >
+  bugprone-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-narrowing-conversions,
+  -bugprone-unchecked-optional-access,
+  -bugprone-throwing-static-initialization,
+  -bugprone-signed-bitwise,
+  -bugprone-switch-missing-default-case,
+  -bugprone-unhandled-code-paths,
+  -bugprone-branch-clone,
+  -performance-avoid-endl,
+  -performance-inefficient-string-concatenation,
+  -performance-no-int-to-ptr,
+  -performance-enum-size
+
+WarningsAsErrors: ""
+
+HeaderFilterRegex: "src/cpp/.*"
+
+FormatStyle: file

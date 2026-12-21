@@ -42,17 +42,15 @@ endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/scripts/get_version.cmake")
 message(STATUS "EAP2 version: ${EAP2_VERSION}")
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2.pkl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2.pkl")
 
+set(_eap2_at "@")
 set(_eap2_header "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/Eap2Version.h")
 if(EXISTS "${_eap2_header}")
     file(READ "${_eap2_header}" _eap2_header_text ENCODING UTF-8)
-    string(REGEX REPLACE
-        "(#define[ \t]+PLUGIN_VERSION[ \t]+L\"v)[0-9a-zA-Z.-]+"
-        "\\1${EAP2_VERSION}"
-        _eap2_header_text "${_eap2_header_text}")
-    file(WRITE "${_eap2_header}" "${_eap2_header_text}")
+    string(REGEX REPLACE "(inline[ \t]+constexpr[ \t]+wchar_t[ \t]+PLUGIN_VERSION\\[\\][ \t]*=[ \t]*L\"v)[0-9a-zA-Z.-]+" "\\1${EAP2_VERSION}" _eap2_header_text "${_eap2_header_text}")
+    string(REPLACE "@" "@_eap2_at@" _eap2_header_text "${_eap2_header_text}")
+    file(CONFIGURE OUTPUT "${_eap2_header}" CONTENT "${_eap2_header_text}" @ONLY NEWLINE_STYLE LF)
 else()
     message(WARNING "${_eap2_header} が見つかりませんでした。バージョン同期をスキップします。")
 endif()
@@ -62,16 +60,15 @@ unset(_eap2_header)
 set(_eap2_pkg_txt "${CMAKE_CURRENT_SOURCE_DIR}/package.txt")
 if(EXISTS "${_eap2_pkg_txt}")
     file(READ "${_eap2_pkg_txt}" _eap2_pkg_text ENCODING UTF-8)
-    string(REGEX REPLACE
-        "(\\[External Audio Processing 2 v)[0-9a-zA-Z.-]+([^]]*\\])"
-        "\\1${EAP2_VERSION}\\2"
-        _eap2_pkg_text "${_eap2_pkg_text}")
-    file(WRITE "${_eap2_pkg_txt}" "${_eap2_pkg_text}")
+    string(REGEX REPLACE "(\\[External Audio Processing 2 v)[0-9a-zA-Z.-]+([^]]*\\])" "\\1${EAP2_VERSION}\\2" _eap2_pkg_text "${_eap2_pkg_text}")
+    string(REPLACE "@" "@_eap2_at@" _eap2_pkg_text "${_eap2_pkg_text}")
+    file(CONFIGURE OUTPUT "${_eap2_pkg_txt}" CONTENT "${_eap2_pkg_text}" @ONLY NEWLINE_STYLE LF)
 else()
     message(STATUS "${_eap2_pkg_txt} が見つかりませんでした。スキップします。")
 endif()
 unset(_eap2_pkg_text)
 unset(_eap2_pkg_txt)
+unset(_eap2_at)
 
 set(SOURCES
     src/cpp/AudioPluginFactory.cpp
@@ -84,6 +81,7 @@ set(SOURCES
     src/cpp/PluginManager.cpp
     src/cpp/SubPluginPicker.cpp
     src/cpp/ToolAnalyzer.cpp
+    src/cpp/ToolAnalyzerPaint.cpp
     src/cpp/ToolAutoWah.cpp
     src/cpp/ToolChainComp.cpp
     src/cpp/ToolChainDynamicEQ.cpp
@@ -126,7 +124,7 @@ add_compile_definitions(
 )
 if(MSVC)
     string(REGEX REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-    add_compile_options(/EHa /Zc:__cplusplus)
+    add_compile_options(/EHa /Zc:__cplusplus /utf-8 /arch:AVX2)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     add_compile_options(-mavx2 -mfma -Wno-pragma-pack)
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -157,25 +155,33 @@ if(TARGET validator)
     set_target_properties(validator PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()
 
-add_executable(cp932_to_utf8 tools/cpp/cp932_to_utf8.cpp)
+if(CMAKE_CROSSCOMPILING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(EAP2_CP932_CONVERTER "${Python3_EXECUTABLE};${CMAKE_CURRENT_SOURCE_DIR}/scripts/cp932_to_utf8.py")
+    set(EAP2_CP932_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/cp932_to_utf8.py")
+else()
+    add_executable(cp932_to_utf8 tools/cpp/cp932_to_utf8.cpp)
+    set(EAP2_CP932_CONVERTER "$<TARGET_FILE:cp932_to_utf8>")
+    set(EAP2_CP932_DEPENDS cp932_to_utf8)
+endif()
 
 set(EAP2_SDK_STAMP "${CMAKE_BINARY_DIR}/aviutl2_sdk.stamp")
 add_custom_command(
     OUTPUT "${EAP2_SDK_STAMP}"
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
-    COMMAND $<TARGET_FILE:cp932_to_utf8> "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
+    COMMAND ${EAP2_CP932_CONVERTER} "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
     COMMAND ${CMAKE_COMMAND} -E touch "${EAP2_SDK_STAMP}"
-    DEPENDS cp932_to_utf8
+    DEPENDS ${EAP2_CP932_DEPENDS}
     COMMENT "Fetching AviUtl2 SDK"
     VERBATIM
 )
 add_custom_target(fetch_sdk DEPENDS "${EAP2_SDK_STAMP}")
 
 add_custom_target(fetch_sdk_force
-    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
-    COMMAND $<TARGET_FILE:cp932_to_utf8> "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
+    COMMAND ${CMAKE_COMMAND} -DEAP2_SDK_FORCE_DOWNLOAD=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fetch_sdk.cmake"
+    COMMAND ${EAP2_CP932_CONVERTER} "${CMAKE_CURRENT_SOURCE_DIR}/aviutl2_sdk"
     COMMAND ${CMAKE_COMMAND} -E touch "${EAP2_SDK_STAMP}"
-    DEPENDS cp932_to_utf8
+    DEPENDS ${EAP2_CP932_DEPENDS}
     COMMENT "Force re-fetching AviUtl2 SDK"
     VERBATIM
 )
@@ -187,10 +193,13 @@ find_program(CLANG_TIDY_EXE NAMES clang-tidy)
 
 if(CLANG_TIDY_EXE)
     message(STATUS "Use clang-tidy : ${CLANG_TIDY_EXE}")
+    set(TIDY_SOURCES ${SOURCES})
+    list(FILTER TIDY_SOURCES EXCLUDE REGEX "vst3sdk[/\\]")
     add_custom_target(tidy
         COMMAND "${CLANG_TIDY_EXE}"
+            -quiet
             -p "${CMAKE_BINARY_DIR}"
-            ${SOURCES}
+            ${TIDY_SOURCES}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         COMMENT "Running clang-tidy"
         VERBATIM
@@ -207,8 +216,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 link_directories(${CMAKE_SOURCE_DIR}/lib)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    Cabinet.lib
-    Crypt32.lib
+    cabinet.lib
+    # crypt32.lib
     rpcrt4.lib
     sdk
     pluginterfaces
