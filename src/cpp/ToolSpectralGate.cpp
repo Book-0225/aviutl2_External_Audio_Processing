@@ -31,18 +31,30 @@ std::vector<void*> filter_items_spectral_gate = FilterItemHelper::ItemList()
 constexpr int32_t FFT_SIZE = 2048;
 constexpr int32_t HOP = FFT_SIZE / 4;
 constexpr int32_t BINS = FFT_SIZE / 2 + 1;
-constexpr float FLOOR_GAIN = 0.01f;
+constexpr float FLOOR_GAIN = 0.02f;
+constexpr float KNEE_DB = 8.0f;
 
 using Cpx = std::complex<float>;
 
-const std::array<float, FFT_SIZE>& Window() {
+template <int32_t N>
+const std::array<float, N>& Window() {
     static const auto w = [] {
-        std::array<float, FFT_SIZE> a{};
-        for (int32_t i = 0; i < FFT_SIZE; ++i)
-            a[i] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * i / FFT_SIZE));
+        std::array<float, N> a{};
+        for (int32_t i = 0; i < N; ++i)
+            a[i] = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * i / N));
         return a;
     }();
     return w;
+}
+
+float GateTargetFromLevelDb(float level_db, float threshold_db) {
+    const float lower_db = threshold_db - KNEE_DB;
+    if (level_db >= threshold_db) return 1.0f;
+    if (level_db <= lower_db) return FLOOR_GAIN;
+    const float t = (level_db - lower_db) / KNEE_DB;
+    const float floor_db = 20.0f * std::log10(FLOOR_GAIN);
+    const float gain_db = floor_db * (1.0f - t);
+    return std::pow(10.0f, gain_db / 20.0f);
 }
 
 struct SpectralGateState {
@@ -52,12 +64,19 @@ struct SpectralGateState {
     std::vector<float> accL, accR;
     std::vector<float> norm;
     int64_t last_sample_index = -1;
+    std::vector<Cpx> bufL, bufR;
+    int64_t samples_processed = 0;
+    bool primed = false;
     bool initialized = false;
 
     void Init() {
         histL.assign(FFT_SIZE, 0.0f);
         histR.assign(FFT_SIZE, 0.0f);
         gain.assign(BINS, 1.0f);
+        bufL.assign(FFT_SIZE, Cpx{});
+        bufR.assign(FFT_SIZE, Cpx{});
+        samples_processed = 0;
+        primed = false;
         initialized = true;
     }
 };
@@ -71,8 +90,8 @@ bool func_proc_audio_spectral_gate(FILTER_PROC_AUDIO* audio) {
     const float threshold_db = static_cast<float>(spec_gate_threshold.value);
     const float attack_ms = static_cast<float>(spec_gate_attack.value);
     const float release_ms = static_cast<float>(spec_gate_release.value);
-    const float mix = static_cast<float>(spec_gate_mix.value) / 100.0f;
-    const double sr = tool::SampleRate(audio);
+    const float mix = std::clamp(static_cast<float>(spec_gate_mix.value) / 100.0f, 0.0f, 1.0f);
+    const double sr = std::max(tool::SampleRate(audio), 1.0);
 
     SpectralGateState& st = g_states.Acquire(audio, [](SpectralGateState& s) { s = SpectralGateState{}; });
     if (!st.initialized) {
@@ -81,11 +100,10 @@ bool func_proc_audio_spectral_gate(FILTER_PROC_AUDIO* audio) {
     }
 
     tool::StereoIO io(audio, tool::StereoIO::Mono::Leave);
-    const int32_t channels = io.channels();
-    const bool stereo = channels >= 2;
+    const bool stereo = io.channels() >= 2;
     const int32_t len = total_samples;
 
-    const auto& win = Window();
+    const auto& win = Window<FFT_SIZE>();
 
     const size_t ext_size = static_cast<size_t>(FFT_SIZE) * 2 + len;
     auto prep = [&](std::vector<float>& v, size_t n) { if (v.size() < n) v.resize(n); };
@@ -107,61 +125,70 @@ bool func_proc_audio_spectral_gate(FILTER_PROC_AUDIO* audio) {
     std::fill_n(st.accR.data(), len, 0.0f);
     std::fill_n(st.norm.data(), len, 0.0f);
 
-    int32_t num_frames = 0;
-    for (int32_t s = HOP; s < FFT_SIZE + len; s += HOP) ++num_frames;
-
-    const float dt_sec = (static_cast<float>(len) / static_cast<float>(std::max(num_frames, 1))) / static_cast<float>(sr);
+    const float dt_sec = static_cast<float>(static_cast<double>(HOP) / sr);
     const float attack_coeff = std::exp(-dt_sec / (std::max(attack_ms, 0.1f) * 0.001f));
     const float release_coeff = std::exp(-dt_sec / (std::max(release_ms, 0.1f) * 0.001f));
 
-    const float inv_ref = 4.0f / static_cast<float>(FFT_SIZE);
-    const float thr_lin = std::pow(10.0f, threshold_db / 20.0f);
+    std::array<float, BINS> raw_target{};
+    std::array<float, BINS> smooth_target{};
+    const int32_t remainder = static_cast<int32_t>(st.samples_processed % HOP);
+    const int32_t first_s = (remainder == 0) ? HOP : HOP - remainder;
 
-    std::array<Cpx, FFT_SIZE> bufL, bufR;
-    float sg[BINS];
-
-    for (int32_t s = HOP; s < FFT_SIZE + len; s += HOP) {
-        for (int32_t i = 0; i < FFT_SIZE; ++i) bufL[i] = Cpx(st.extL[s + i] * win[i], 0.0f);
-        FftUtils::FftInplace(bufL, false);
+    for (int32_t s = first_s; s < FFT_SIZE + len; s += HOP) {
+        for (int32_t i = 0; i < FFT_SIZE; ++i) st.bufL[i] = Cpx(st.extL[s + i] * win[i], 0.0f);
+        FftUtils::FftInplace(st.bufL, false);
         if (stereo) {
-            for (int32_t i = 0; i < FFT_SIZE; ++i) bufR[i] = Cpx(st.extR[s + i] * win[i], 0.0f);
-            FftUtils::FftInplace(bufR, false);
+            for (int32_t i = 0; i < FFT_SIZE; ++i) st.bufR[i] = Cpx(st.extR[s + i] * win[i], 0.0f);
+            FftUtils::FftInplace(st.bufR, false);
         }
+        if (s <= len) {
+            for (int32_t k = 0; k < BINS; ++k) {
+                float mag = std::abs(st.bufL[k]);
+                if (stereo) mag = std::max(mag, std::abs(st.bufR[k]));
+                const float det_ref = (k == 0 || k == FFT_SIZE / 2) ? 2.0f / static_cast<float>(FFT_SIZE) : 4.0f / static_cast<float>(FFT_SIZE);
+                const float amplitude = mag * det_ref;
+                const float level_db = 20.0f * std::log10(std::max(amplitude, 1.0e-8f));
+                raw_target[k] = GateTargetFromLevelDb(level_db, threshold_db);
+            }
 
-        for (int32_t k = 0; k < BINS; ++k) {
-            float mag = std::abs(bufL[k]);
-            if (stereo) mag = std::max(mag, std::abs(bufR[k]));
-            const float target = (mag * inv_ref >= thr_lin) ? 1.0f : FLOOR_GAIN;
-            const float c = (target > st.gain[k]) ? attack_coeff : release_coeff;
-            st.gain[k] = target + (st.gain[k] - target) * c;
-        }
+            for (int32_t k = 0; k < BINS; ++k) {
+                const int32_t km1 = std::max(k - 1, 0);
+                const int32_t kp1 = std::min(k + 1, BINS - 1);
+                smooth_target[k] = (raw_target[km1] + 2.0f * raw_target[k] + raw_target[kp1]) * 0.25f;
+            }
 
-        for (int32_t k = 0; k < BINS; ++k) {
-            const float a = st.gain[k > 0 ? k - 1 : 0];
-            const float b = st.gain[k];
-            const float c = st.gain[k < BINS - 1 ? k + 1 : BINS - 1];
-            sg[k] = 0.25f * a + 0.5f * b + 0.25f * c;
-        }
-
-        for (int32_t k = 0; k < BINS; ++k) {
-            const bool mirror = k > 0 && k < FFT_SIZE / 2;
-            bufL[k] *= sg[k];
-            if (mirror) bufL[FFT_SIZE - k] *= sg[k];
-            if (stereo) {
-                bufR[k] *= sg[k];
-                if (mirror) bufR[FFT_SIZE - k] *= sg[k];
+            if (!st.primed) {
+                std::copy(smooth_target.begin(), smooth_target.end(), st.gain.begin());
+                st.primed = true;
+            } else {
+                for (int32_t k = 0; k < BINS; ++k) {
+                    const float target = smooth_target[k];
+                    const float coeff = (target > st.gain[k]) ? attack_coeff : release_coeff;
+                    st.gain[k] = target + (st.gain[k] - target) * coeff;
+                }
             }
         }
 
-        FftUtils::FftInplace(bufL, true);
-        if (stereo) FftUtils::FftInplace(bufR, true);
+        for (int32_t k = 0; k < BINS; ++k) {
+            const float g = st.gain[k];
+            const bool mirror = k > 0 && k < FFT_SIZE / 2;
+            st.bufL[k] *= g;
+            if (mirror) st.bufL[FFT_SIZE - k] *= g;
+            if (stereo) {
+                st.bufR[k] *= g;
+                if (mirror) st.bufR[FFT_SIZE - k] *= g;
+            }
+        }
+
+        FftUtils::FftInplace(st.bufL, true);
+        if (stereo) FftUtils::FftInplace(st.bufR, true);
 
         for (int32_t i = 0; i < FFT_SIZE; ++i) {
             const int32_t o = s + i - FFT_SIZE;
             if (o < 0 || o >= len) continue;
             const float w = win[i];
-            st.accL[o] += bufL[i].real() * w;
-            if (stereo) st.accR[o] += bufR[i].real() * w;
+            st.accL[o] += st.bufL[i].real() * w;
+            if (stereo) st.accR[o] += st.bufR[i].real() * w;
             st.norm[o] += w * w;
         }
     }
@@ -176,6 +203,7 @@ bool func_proc_audio_spectral_gate(FILTER_PROC_AUDIO* audio) {
 
     std::memcpy(st.histL.data(), st.extL.data() + len, sizeof(float) * FFT_SIZE);
     if (stereo) std::memcpy(st.histR.data(), st.extR.data() + len, sizeof(float) * FFT_SIZE);
+    st.samples_processed += len;
 
     io.Commit();
     return true;
