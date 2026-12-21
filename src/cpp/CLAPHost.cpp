@@ -473,7 +473,18 @@ void ClapHost::Impl::ShowGui() {
         return;
     }
 
-    guiWindow = CreateWindowExW(0, wc.lpszClassName, L"CLAP Plugin", WS_OVERLAPPED | WS_CAPTION,
+    std::wstring pluginName = L"CLAP Plugin";
+    if (!m_pluginPath.empty()) {
+        std::wstring wPath = m_pluginPath.wstring();
+        size_t lastSlash = wPath.find_last_of(L"\\/");
+        if (lastSlash != std::wstring::npos) {
+            pluginName = wPath.substr(lastSlash + 1);
+            size_t lastDot = pluginName.find_last_of(L'.');
+            if (lastDot != std::wstring::npos) pluginName = pluginName.substr(0, lastDot);
+        }
+    }
+
+    guiWindow = CreateWindowExW(0, wc.lpszClassName, pluginName.c_str(), WS_OVERLAPPED | WS_CAPTION,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 800, 600, nullptr, nullptr, hInstance, this);
     if (!guiWindow) return;
 
