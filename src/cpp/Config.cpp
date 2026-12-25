@@ -147,7 +147,7 @@ void LoadCategory(const std::wstring& categoryName, const std::vector<ConfigEntr
 
 void LoadConfig() {
     std::filesystem::path path = GetConfigPath();
-    bool is_new_install = !std::filesystem::exists(path);
+    bool is_new_install = !std::filesystem::is_regular_file(path);
     if (is_new_install)
         CreateConfig(path);
 
@@ -183,7 +183,7 @@ void LoadConfig() {
 
 void ReloadConfig() {
     std::filesystem::path path = GetConfigPath();
-    if (!std::filesystem::exists(path)) {
+    if (!std::filesystem::is_regular_file(path)) {
         CreateConfig(path);
         return;
     }
@@ -198,7 +198,7 @@ void ReloadConfig() {
 
 void SaveConfig() {
     std::filesystem::path path = GetConfigPath();
-    if (!std::filesystem::exists(path))
+    if (!std::filesystem::is_regular_file(path))
         CreateConfig(path);
     ApplyToAllCategories([](const std::wstring& categoryName, const std::vector<ConfigEntry>& entries, const std::filesystem::path& path) {
         for (auto& item : entries)
@@ -219,7 +219,7 @@ void ResetConfig() {
 
 void OpenConfig() {
     std::filesystem::path path = GetConfigPath();
-    if (!std::filesystem::exists(path))
+    if (!std::filesystem::is_regular_file(path))
         CreateConfig(path);
     ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
