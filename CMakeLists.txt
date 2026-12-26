@@ -18,9 +18,11 @@ foreach(_config_type ${CMAKE_CONFIGURATION_TYPES})
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${_config_upper} "${CMAKE_BINARY_DIR}/lib")
 endforeach()
 
+message(STATUS "Use compiler: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+
 find_program(CLANG_FORMAT_EXE NAMES clang-format)
 if(CLANG_FORMAT_EXE)
-    message(STATUS "Use clang-format : ${CLANG_FORMAT_EXE}")
+    message(STATUS "Use clang-format: ${CLANG_FORMAT_EXE}")
     file(GLOB_RECURSE FORMAT_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/cpp/*.h"
