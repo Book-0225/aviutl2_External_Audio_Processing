@@ -264,6 +264,7 @@ struct ModuleConfig {
     bool stereo_disable = false;
     bool utility_disable = false;
     bool midi_gen_disable = false;
+    bool convolution_reverb_disable = false;
     bool analyzer_disable = false;
 
     std::vector<ConfigEntry> getEntries() {
@@ -295,6 +296,7 @@ struct ModuleConfig {
             ConfigEntry::Create(L"StereoDisable", L"0", &stereo_disable, false),
             ConfigEntry::Create(L"UtilityDisable", L"0", &utility_disable, false),
             ConfigEntry::Create(L"MIDIGeneratorDisable", L"0", &midi_gen_disable, false),
+            ConfigEntry::Create(L"ConvolutionReverbDisable", L"0", &convolution_reverb_disable, false),
             ConfigEntry::Create(L"AnalyzerDisable", L"0", &analyzer_disable, false)
         };
     }

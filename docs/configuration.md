@@ -11,14 +11,14 @@ AviUtl ExEdit2上部の設定内のプラグイン設定にある`EAP2の設定�
 一部設定はAviUtl ExEdit2上部の設定内のプラグイン設定にある`EAP2の設定を再読込`を実行すると再起動なしでも反映されます。
 
 ```ini
-; デフォルト設定(v0.0.41時点)
+; デフォルト設定(v0.0.41a時点)
 
 ; システムによって利用される設定(編集は非推奨)
 [Info]
 ; 設定ファイルが作成されたバージョン(ファイルの更新時には変更されません)
-Version=v0.0.41
+Version=v0.0.41a
 ; 設定ファイルが作成されたバージョンを読み込みやすくしたもの
-VersionData=0000000000290000
+VersionData=0000000000290061
 ; 設定ファイルそのもののバージョン
 ConfigVersion=1
 ; 破壊的変更通知用のバージョン
@@ -73,6 +73,7 @@ SpectralGateDisable=0
 StereoDisable=0
 UtilityDisable=0
 MIDIGeneratorDisable=0
+ConvolutionReverbDisable=0
 AnalyzerDisable=0
 ; 互換性維持に関する設定
 [Compat]
