@@ -5,6 +5,7 @@
 #include "StringUtils.h"
 
 #include <algorithm>
+#include <set>
 #include <unordered_set>
 
 COMMON_PLUGIN_TABLE common_plugin_table = {
@@ -295,6 +296,166 @@ void func_proc_file_drop_midi(EDIT_SECTION* edit, LPCWSTR file) {
     }
 }
 
+std::filesystem::path select_midi_file() {
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_host_hwnd;
+    ofn.lpstrFilter =
+        L"MIDIファイル (*.mid;*.midi)\0*.mid;*.midi\0"
+        L"すべてのファイル (*.*)\0*.*\0";
+    ofn.lpstrTitle = L"MIDIファイルを選択";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    std::wstring buf(MAX_PATH, L'\0');
+    for (;;) {
+        ofn.lpstrFile = buf.data();
+        ofn.nMaxFile = static_cast<DWORD>(buf.size());
+        if (GetOpenFileNameW(&ofn))
+            return buf.data();
+        const DWORD error = CommDlgExtendedError();
+        if (error != FNERR_BUFFERTOOSMALL)
+            return {};
+        buf.resize(*reinterpret_cast<const WORD*>(buf.data()));
+    }
+}
+
+bool process_object(EDIT_SECTION* edit, OBJECT_HANDLE obj, const std::filesystem::path& path, std::set<std::wstring>& errors) {
+    if (!std::filesystem::is_regular_file(path)) {
+        errors.emplace(TrText(L"有効なMIDIファイルが設定されていません"));
+        return false;
+    }
+    MidiParser parser;
+    if (!parser.Load(path)) {
+        errors.emplace(TrText(L"MIDIファイルの読み込みに失敗しました"));
+        return false;
+    }
+    const double seconds = parser.GetDurationSeconds();
+    if (seconds <= 0.0) {
+        errors.emplace(TrText(L"MIDIファイルの解析に失敗しました"));
+        return false;
+    }
+    const int32_t length = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(seconds * edit->info->rate / edit->info->scale)));
+    const OBJECT_LAYER_FRAME lf = edit->get_object_layer_frame(obj);
+    int32_t lastFrame = lf.start + length - 1;
+    bool collision = false;
+    const OBJECT_HANDLE next = edit->find_object(lf.layer, lf.end + 1);
+    if (next && edit->get_object_layer_frame(next).start <= lastFrame) {
+        collision = true;
+        lastFrame = edit->get_object_layer_frame(next).start - 1;
+    }
+    if (!edit->move_object_section(obj, edit->get_object_section_num(obj), lastFrame)) {
+        errors.emplace(TrText(L"長さ変更の適用に失敗しました"));
+        return false;
+    }
+    if (collision) {
+        errors.emplace(TrText(L"後ろのオブジェクトと衝突しました"));
+        return false;
+    }
+    return true;
+}
+
+bool parse_and_process_object(EDIT_SECTION* edit, OBJECT_HANDLE obj, std::set<std::wstring>& errors) {
+    const EFFECT_HANDLE effect = edit->get_effect_handle(obj, 0);
+    if (!effect) {
+        errors.emplace(TrText(L"エフェクトの取得に失敗しました"));
+        return false;
+    }
+    const LPCWSTR raw_name = edit->get_effect_name(effect);
+    if (!raw_name) {
+        errors.emplace(TrText(L"エフェクトの取得に失敗しました"));
+        return false;
+    }
+    const std::wstring_view effect_name = raw_name;
+    if (std::ranges::contains(std::array{ std::wstring_view{ filter_plugin_table_host_media.name }, std::wstring_view{ filter_plugin_table_midi_gen.name }, std::wstring_view{ filter_plugin_table_midi_visualizer.name } }, effect_name)) {
+        const std::wstring target = effect_name != filter_plugin_table_midi_gen.name ? L"MIDI File" : L"MIDIファイル";
+        LPCSTR value = edit->get_effect_item_value(effect, target.c_str());
+        const std::filesystem::path path = value ? std::filesystem::path(reinterpret_cast<const char8_t*>(value)) : std::filesystem::path{};
+        if (process_object(edit, obj, path, errors))
+            return true;
+    }
+    errors.emplace(TrText(L"対応エフェクトが見つかりません"));
+    return false;
+}
+
+void show_process_result(int32_t cnt, int32_t total, const std::set<std::wstring>& errors) {
+    if (!errors.empty()) {
+        std::set<std::wstring>::const_iterator it = errors.begin();
+        std::wstring message;
+        if (total > 1) message += L"・";
+        message += *it;
+        it++;
+        for (; it != errors.end(); ++it) message += L"\n・" + *it;
+        if (total > 1)
+            message = std::format(L"{}\n{}\n{} / {}", TrText(L"一部が失敗しました"), message, cnt, total);
+        DbgMessage(message.c_str());
+    }
+}
+
+void set_midi_length_from_effect_multiple(EDIT_SECTION* edit) {
+    const int32_t objs = edit->get_selected_object_num();
+    std::set<std::wstring> errors;
+    int32_t cnt = 0;
+    if (objs < 1) {
+        errors.emplace(TrText(L"オブジェクトの取得に失敗しました"));
+        show_process_result(cnt, 1, errors);
+        return;
+    }
+    for (int32_t i = 0; i < objs; i++) {
+        const OBJECT_HANDLE obj = edit->get_selected_object(i);
+        if (!obj) continue;
+        if (parse_and_process_object(edit, obj, errors))
+            cnt++;
+    }
+    show_process_result(cnt, objs, errors);
+}
+
+void set_midi_length_from_file_multiple(EDIT_SECTION* edit) {
+    std::set<std::wstring> errors;
+    const int32_t objs = edit->get_selected_object_num();
+    std::vector<OBJECT_HANDLE> object_handles;
+    object_handles.reserve(objs);
+    for (int32_t i = 0; i < objs; i++) {
+        OBJECT_HANDLE obj = edit->get_selected_object(i);
+        if (!obj) continue;
+        object_handles.push_back(obj);
+    }
+    if (object_handles.size() < 1) {
+        errors.emplace(TrText(L"オブジェクトの取得に失敗しました"));
+        show_process_result(0, 1, errors);
+        return;
+    }
+    std::filesystem::path path = select_midi_file();
+    if (path.empty()) {
+        errors.emplace(TrText(L"ファイルの取得に失敗しました"));
+        show_process_result(0, 1, errors);
+        return;
+    }
+    int32_t cnt = 0;
+    for (const OBJECT_HANDLE obj : object_handles) {
+        if (!obj) continue;
+        if (process_object(edit, obj, path, errors))
+            cnt++;
+    }
+    show_process_result(cnt, objs, errors);
+}
+
+void set_midi_length_from_effect_single(EDIT_SECTION* edit, OBJECT_HANDLE obj, LPCWSTR, LPCWSTR) {
+    std::set<std::wstring> errors;
+    if (!parse_and_process_object(edit, obj, errors))
+        show_process_result(0, 1, errors);
+}
+
+void set_midi_length_from_file_single(EDIT_SECTION* edit, OBJECT_HANDLE obj, LPCWSTR, LPCWSTR) {
+    std::filesystem::path path = select_midi_file();
+    std::set<std::wstring> errors;
+    if (path.empty()) {
+        errors.emplace(TrText(L"ファイルの取得に失敗しました"));
+        show_process_result(0, 1, errors);
+        return;
+    }
+    if (!process_object(edit, obj, path, errors))
+        show_process_result(0, 1, errors);
+}
+
 EXTERN_C __declspec(dllexport) bool InitializePlugin(DWORD version) {
     // RequiredVersion()実装前のバージョン用
     if (version < 2003300) {
@@ -379,6 +540,12 @@ EXTERN_C __declspec(dllexport) void RegisterPlugin(HOST_APP_TABLE* host) {
     if (!settings.general.disable_dropin) {
         host->register_file_drop_handler(TrTextPersist(L"EAP2でVST3/CLAPファイルをフィルタオブジェクトとして追加(Ctrlでフィルタ効果, Shiftでメディアオブジェクト)"), L"Audio Plugins (*.vst3;*.clap)\0*.vst3;*.clap\0", &func_proc_file_drop_plugin);
         host->register_file_drop_handler(TrTextPersist(L"EAP2でMIDIファイルを再生用オブジェクトとして追加(CtrlまたはShiftで表示用オブジェクト)"), L"MIDI File (*.mid)\0*.mid;*.midi\0", &func_proc_file_drop_midi);
+    }
+    if (!settings.general.disable_object_menu) {
+        host->register_object_menu(L"EAP2\\MIDIに長さを合わせる(EAP2の対応エフェクトから)", set_midi_length_from_effect_multiple);
+        host->register_object_menu(L"EAP2\\MIDIに長さを合わせる(MIDIファイルを指定)", set_midi_length_from_file_multiple);
+        host->register_object_item_menu(L"EAP2\\MIDIに長さを合わせる(EAP2の対応エフェクトから)", true, set_midi_length_from_effect_single);
+        host->register_object_item_menu(L"EAP2\\MIDIに長さを合わせる(MIDIファイルを指定)", true, set_midi_length_from_file_single);
     }
     host->register_config_menu(L"EAP2の設定を再読込", [](HWND hwnd, HINSTANCE dllhinst) {
         if (MessageBoxW(hwnd, TrText(L"EAP2の設定を再読込しますか？(一部は再起動後に反映)"), TrText(L"EAP2 設定再読込"), MB_OKCANCEL | MB_ICONINFORMATION | MB_DEFBUTTON2) == IDOK) ReloadConfig();

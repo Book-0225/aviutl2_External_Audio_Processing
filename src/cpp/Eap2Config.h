@@ -221,6 +221,7 @@ struct GeneralConfig {
     bool compress_plugin_state = true;
     bool notify_save_warn = false;
     bool disable_dropin = false;
+    bool disable_object_menu = false;
     bool disable_breaking_change_notices = false;
 
     std::vector<ConfigEntry> getEntries() {
@@ -230,6 +231,7 @@ struct GeneralConfig {
             ConfigEntry::Create(L"CompressPluginState", L"1", &compress_plugin_state, true),
             ConfigEntry::Create(L"NotifySaveWarn", L"0", &notify_save_warn, true),
             ConfigEntry::Create(L"DisableDropin", L"0", &disable_dropin, false),
+            ConfigEntry::Create(L"DisableObjectMenu", L"0", &disable_object_menu, false),
             ConfigEntry::Create(L"DisableBreakingChangeNotices", L"0", &disable_breaking_change_notices, false)
         };
     }
