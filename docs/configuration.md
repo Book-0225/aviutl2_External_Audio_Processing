@@ -36,6 +36,8 @@ CompressPluginState=1
 NotifySaveWarn=0
 ; 1にすると投げ込み機能を無効化します
 DisableDropin=0
+; 1にすると更新後起動時の破壊的変更の通知を無効化します
+DisableBreakingChangeNotices=0
 ; モジュールの設定
 [Module]
 ; 1にするとメインフィルタ以外の全てのツールを無効化する
