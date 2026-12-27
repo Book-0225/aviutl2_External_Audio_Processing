@@ -10,7 +10,7 @@
   - Midi Visualizerが一部ノートを描画しない問題を修正
   - Notes Sendで1秒未満の指定が正しく動作しない問題を修正
   - Convolution Reverbで一部wavファイルが読み込めない問題を修正
-  - ConvolutionReverbでプリディレイが高サンプリングレートで正しく動作しない問題を修正
+  - Convolution Reverbでプリディレイが高サンプリングレートで正しく動作しない問題を修正
   - アナライザーの既定色が一部ずれていたのを修正
   - アナライザーがメモリを過剰に消費する問題を修正
   - 動作に必要なAviUtl ExEdit2のバージョンをversion2.1.23以降に変更
