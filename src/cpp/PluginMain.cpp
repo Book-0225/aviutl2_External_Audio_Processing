@@ -158,6 +158,7 @@ std::vector<T> GetModule(const std::array<T, N>& plugins, const AppSettings& set
     add_if(setting.module.stereo_disable, &filter_plugin_table_stereo);
     add_if(setting.module.utility_disable, &filter_plugin_table_utility);
     add_if(setting.module.midi_gen_disable, &filter_plugin_table_midi_gen);
+    add_if(setting.module.convolution_reverb_disable, &filter_plugin_table_convolution_reverb);
     std::vector<T> registry;
     registry.reserve(std::size(plugins));
     for (const auto& p : plugins)
