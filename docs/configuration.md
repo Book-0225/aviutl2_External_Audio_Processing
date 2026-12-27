@@ -25,30 +25,32 @@ ConfigVersion=1
 AckedBreakingVersion=0000000000290000
 ; プラグインの全体に影響する設定
 [General]
-; 0にすると自動のオブジェクト名変更が有効になる
+; 0にすると自動のオブジェクト名変更が有効になります
 AutoRenameDisable=1
-; 1にすると実験的機能が有効になる
+; 1にすると実験的機能が有効になります
 EnableExperimental=0
-; 1にすると圧縮した状態で外部プラグインの状態を保存する
+; 1にすると圧縮した状態で外部プラグインの状態を保存します
 CompressPluginState=1
 ; 1にすると保存時にルートシーン以外の際通知します
 ; CompatのCheckSaveSceneを0にした場合機能しません
 NotifySaveWarn=0
 ; 1にすると投げ込み機能を無効化します
 DisableDropin=0
+; 1にすると更新後起動時の破壊的変更の通知を無効化します
+DisableBreakingChangeNotices=0
 ; モジュールの設定
 [Module]
-; 1にするとメインフィルタ以外の全てのツールを無効化する
+; 1にするとメインフィルタ以外の全てのツールを無効化します
 AllToolDisable=0
-; 1にするとメインフィルタを無効化する
+; 1にするとメインフィルタを無効化します
 HostDisable=0
 ; 1にするとChain系のツールを無効化する
 ChainToolDisable=0
-; 1にするとメインフィルタ(フィルタオブジェクト)を無効化する
+; 1にするとメインフィルタ(フィルタオブジェクト)を無効化します
 HostFilterDisable=0
-; 1にするとメインフィルタ(メディアオブジェクト)を無効化する
+; 1にするとメインフィルタ(メディアオブジェクト)を無効化します
 HostMediaDisable=0
-; 以下は対応するツールを1にすると無効化する
+; 以下は対応するツールを1にすると無効化します
 AutoWahDisable=0
 ChainCompDisable=0
 ChainDynamicEQDisable=0
@@ -84,11 +86,11 @@ CheckSaveScene=1
 DisableCompatibilityIssueNotify=0
 ; VSTプラグインに関する設定
 [VST]
-; 1にすると全てのVSTプラグインで強制的なウィンドウのリサイズができるようになる
+; 1にすると全てのVSTプラグインで強制的なウィンドウのリサイズができるようになります
 ; Issue #1の問題が発生した際に1にすると改善すると思います
 ForceResize=0
 ; HostでMap5~8を使えるようにします
-; 4つで足りない時に使ってください。
+; 4つで足りない時に使ってください
 HostAdditionalParameters=1
 ; アナライザーに関する設定
 [Analyzer]
@@ -120,15 +122,15 @@ AutoCheck=1
 FuzzyMatchIssues=1
 ; 上記機能で利用する許容範囲を設定する
 FuzzyMatchDist=30
-; v0.0.39で追加されたオブジェクトからの推定を行う
+; 1にするとv0.0.39で追加されたオブジェクトからの推定を行います
 UseObjectParam=1
 ; 大きい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ*1.5)
 FontL=24
 ; 小さい文字のフォントサイズ(1未満でstyle.confのControlフォントサイズ)
 FontS=16
-; v0.0.39bで追加されたstyle.confからの配色の取得を行う
+; 1にするとv0.0.39bで追加されたstyle.confからの配色の取得を行います
 UseHostColor=0
-; 配色を上書きする
+; 配色を上書きします
 ColorBackground=
 ColorPanel=
 ColorControl=
